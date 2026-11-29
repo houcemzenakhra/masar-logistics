@@ -11,6 +11,7 @@ import { parcelEventData, queueWebhook } from "./integrations";
 import { acct, post } from "./ledger";
 import { FAIL_REASONS, REASON_TEXT, merchantUsers, notify, type FailReason } from "./notify";
 import { queueParcelSms } from "./sms";
+import { announceHold, assessOrder } from "./risk";
 
 export class DomainError extends Error {}
 
@@ -68,6 +69,9 @@ const view = {
   rating: parcels.rating,
   ratingComment: parcels.ratingComment,
   confirmation: parcels.confirmation,
+  riskScore: parcels.riskScore,
+  riskReasons: parcels.riskReasons,
+  riskHold: parcels.riskHold,
   confirmedAt: parcels.confirmedAt,
   deliveryType: parcels.deliveryType,
   stopDeskId: parcels.stopDeskId,
@@ -279,11 +283,14 @@ export async function createParcel(db: Q, input: NewParcel, actor: Actor, at = n
     const size = checkSize(input);
     const price = await priceFor(tx, { origin, dest, weightKg: input.weightKg, size, desk: !!desk });
     const fee = price.deliveryFee;
+    const phone = normalizeMobile(input.recipientPhone);
+    const risk = await assessOrder(tx, { phone: phone ?? input.recipientPhone.trim(), cod: input.codAmount, validPhone: !!phone, communeChosen: !!input.communeId || !!desk });
+    const needsConfirm = m.confirmOrders || risk.level !== "low";
     const [p] = await tx
       .insert(parcels)
       .values({
         ...input,
-        recipientPhone: normalizeMobile(input.recipientPhone) ?? input.recipientPhone.trim(),
+        recipientPhone: phone ?? input.recipientPhone.trim(),
         address,
         commune,
         deliveryType: desk ? "desk" : "home",
@@ -291,7 +298,10 @@ export async function createParcel(db: Q, input: NewParcel, actor: Actor, at = n
         allowPartial: input.allowPartial ?? false,
         exchange: input.exchange ?? false,
         exchangeNote: input.exchange ? input.exchangeNote!.trim().slice(0, 200) : "",
-        confirmation: m.confirmOrders ? "pending" : "none",
+        confirmation: needsConfirm ? "pending" : "none",
+        riskScore: risk.score,
+        riskReasons: risk.reasons,
+        riskHold: risk.level === "high",
         externalRef,
         ...size,
         description: input.description ?? "",
@@ -307,6 +317,7 @@ export async function createParcel(db: Q, input: NewParcel, actor: Actor, at = n
       .returning();
     await tx.insert(parcelEvents).values({ parcelId: p.id, status: "created", actorId: actor.userId, note: "Order created", createdAt: at });
     if (p.confirmation === "pending") await queueParcelSms(tx, p.id, "confirm_order");
+    if (p.riskHold) await announceHold(tx, p);
     await queueWebhook(tx, p.merchantId, "parcel.created", parcelEventData(p), p.id);
     return p;
   });
@@ -380,6 +391,9 @@ export async function transition(db: Q, input: TransitionInput) {
     }
     if (to === "pickup_assigned" && p.confirmation === "pending") {
       throw new DomainError(`${p.tracking} is waiting for the recipient to confirm the order`);
+    }
+    if (to === "pickup_assigned" && p.riskHold) {
+      throw new DomainError(`${p.tracking} is on hold for its risk: send it anyway first`);
     }
     if (to === "out_for_delivery" && p.deliveryType === "desk") {
       throw new DomainError(`${p.tracking} is collected at a stop desk: put it on the desk shelf instead`);

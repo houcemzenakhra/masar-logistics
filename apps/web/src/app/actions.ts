@@ -39,6 +39,8 @@ import { parseSize } from "@/server/domain/pricing";
 import { SortingError, createZone, deleteZone, suggestZones, zoneFor } from "@/server/services/sorting";
 import { DeskError, createDesk, setDeskActive, setDeskSettings } from "@/server/services/desks";
 import { answerConfirmation, setConfirmOrders, setHistorySettings } from "@/server/services/returns";
+import { releaseHold, setRiskPolicy } from "@/server/services/risk";
+import { readAddress, type ReadAddress } from "@/server/services/address";
 import { PARCEL_KINDS, dispatch, queueSms, renderResetSms, setSmsSettings } from "@/server/services/sms";
 
 /** Turns expected failures into a translated message for the form; anything else still throws. */
@@ -1117,4 +1119,39 @@ export async function brandAction(_: FormState, fd: FormData): Promise<FormState
     revalidatePath("/", "layout");
     return { ok: t("Saved. Pages and new text messages use it now.") };
   });
+}
+
+// ---------- delivery risk and the address reader ----------
+
+export async function releaseHoldAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("parcels", "merchant");
+  return guard(async (t) => {
+    await releaseHold(await getDb(), str(fd, "parcelId"), s);
+    await log(s, "parcel.release_hold", "parcel", str(fd, "parcelId"));
+    refresh();
+    return { ok: t("Sent anyway. It will be picked up with the next round.") };
+  });
+}
+
+export async function riskPolicyAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("settings");
+  return guard(async (t) => {
+    const v = { enabled: fd.get("enabled") === "on", confirmAt: Number(fd.get("confirmAt")), holdAt: Number(fd.get("holdAt")) };
+    await setRiskPolicy(await getDb(), v);
+    await log(s, "settings.risk", "settings", "riskPolicy", v);
+    refresh();
+    return { ok: t("Saved.") };
+  });
+}
+
+/** For the order form: reads a pasted address. Not a form action; returns the reading or an error. */
+export async function readAddressAction(text: string): Promise<{ ok: true; address: ReadAddress } | { ok: false; error: string }> {
+  const s = await requireRole("merchant", "admin");
+  const t = await getT();
+  const clean = String(text ?? "").trim();
+  if (clean.length < 3) return { ok: false, error: t("Paste the address first.") };
+  const db = await getDb();
+  const lim = await rateLimit(db, [LIMITS.addressRead(s.userId)]);
+  if (!lim.ok) return { ok: false, error: t("Too many addresses read in the last hour. Try again later.") };
+  return { ok: true, address: await readAddress(db, clean.slice(0, 300)) };
 }

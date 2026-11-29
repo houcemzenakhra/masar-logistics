@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { readAddressAction } from "@/app/actions";
+import type { ReadAddress } from "@/server/services/address";
 import { useLocale, useT } from "./i18n-client";
 
 type Place = { id: number; name: string; nameAr: string };
@@ -35,6 +38,8 @@ export function DestinationFields({ wilayas, deskDiscount }: { wilayas: Place[];
   const ar = useLocale() === "ar";
   const [wilaya, setWilaya] = useState("");
   const [type, setType] = useState<"home" | "desk">("home");
+  const [commune, setCommune] = useState("");
+  const [address, setAddress] = useState("");
   const communes = useList<Place>(wilaya && type === "home" ? `/api/v1/wilayas/${wilaya}/communes` : null, "communes");
   const desks = useList<Desk>(wilaya ? `/api/v1/desks?wilaya=${wilaya}` : null, "desks");
   const label = (p: Place) => (ar ? p.nameAr : p.name);
@@ -42,8 +47,16 @@ export function DestinationFields({ wilayas, deskDiscount }: { wilayas: Place[];
   const mode = type === "desk" && noDesk ? "home" : type;
   const tab = (on: boolean) => `flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${on ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink"}`;
 
+  const fill = (a: ReadAddress) => {
+    setType("home");
+    if (a.wilayaId) setWilaya(String(a.wilayaId));
+    setCommune(a.communeId ? String(a.communeId) : "");
+    setAddress([a.street, a.landmark].filter(Boolean).join(", "));
+  };
+
   return (
     <>
+      <PasteAddress onRead={fill} />
       <div className="sm:col-span-2">
         <span className={LABEL}>{t("Delivery")}</span>
         <input type="hidden" name="deliveryType" value={mode} />
@@ -61,7 +74,7 @@ export function DestinationFields({ wilayas, deskDiscount }: { wilayas: Place[];
 
       <label className="block">
         <span className={LABEL}>{t("Wilaya")}</span>
-        <select name="destWilayaId" required value={wilaya} onChange={(e) => setWilaya(e.target.value)} className={FIELD}>
+        <select name="destWilayaId" required value={wilaya} onChange={(e) => { setWilaya(e.target.value); setCommune(""); }} className={FIELD}>
           <option value="" disabled>{t("Choose wilaya")}</option>
           {wilayas.map((w) => (
             <option key={w.id} value={w.id}>{String(w.id).padStart(2, "0")} · {label(w)}</option>
@@ -73,7 +86,7 @@ export function DestinationFields({ wilayas, deskDiscount }: { wilayas: Place[];
         <>
           <label className="block">
             <span className={LABEL}>{t("Commune")}</span>
-            <select name="communeId" required defaultValue="" key={wilaya} disabled={!communes.items} className={FIELD}>
+            <select name="communeId" required value={commune} onChange={(e) => setCommune(e.target.value)} disabled={!communes.items} className={FIELD}>
               <option value="" disabled>{!wilaya ? t("Choose the wilaya first") : communes.items ? t("Choose commune") : t("Loading…")}</option>
               {communes.items?.map((c) => <option key={c.id} value={c.id}>{label(c)}</option>)}
             </select>
@@ -81,7 +94,7 @@ export function DestinationFields({ wilayas, deskDiscount }: { wilayas: Place[];
           </label>
           <label className="block sm:col-span-2">
             <span className={LABEL}>{t("Address")}</span>
-            <input name="address" required className={FIELD} />
+            <input name="address" required value={address} onChange={(e) => setAddress(e.target.value)} className={FIELD} />
             <span className="mt-1 block text-xs text-muted">{t("Street, building, or a landmark the courier can find.")}</span>
           </label>
         </>
@@ -101,6 +114,56 @@ export function DestinationFields({ wilayas, deskDiscount }: { wilayas: Place[];
         </label>
       )}
     </>
+  );
+}
+
+/**
+ * Paste the address as the customer sent it (a message, a comment) and the form is filled in:
+ * wilaya, commune and street. The merchant still checks it before creating the order.
+ */
+function PasteAddress({ onRead }: { onRead: (a: ReadAddress) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; msg: string } | null>(null);
+  const [pending, start] = useTransition();
+  const read = () =>
+    start(async () => {
+      const r = await readAddressAction(text);
+      if (!r.ok) return setNote({ tone: "error", msg: r.error });
+      const a = r.address;
+      if (!a.wilayaId) return setNote({ tone: "error", msg: t("Could not tell the wilaya from this address. Choose it below.") });
+      onRead(a);
+      setNote(
+        a.confidence === "high"
+          ? { tone: "ok", msg: t("Filled in. Check it before creating the order.") }
+          : a.communeId
+            ? { tone: "warn", msg: t("Filled in, but check the commune: the address was not fully clear.") }
+            : { tone: "warn", msg: t("Wilaya found. Choose the commune below.") },
+      );
+    });
+  if (!open)
+    return (
+      <div className="sm:col-span-2">
+        <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline">
+          <Sparkles size={15} aria-hidden /> {t("Paste the address as the customer wrote it")}
+        </button>
+      </div>
+    );
+  const tone = note?.tone === "ok" ? "text-success" : note?.tone === "warn" ? "text-warn" : "text-danger";
+  return (
+    <div className="rounded-xl bg-paper p-4 ring-1 ring-inset ring-line sm:col-span-2">
+      <label className="block">
+        <span className={LABEL}>{t("Address from the customer")}</span>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={300} dir="auto" placeholder={t("e.g. cité 500 logts Bab Ezzouar près de la mosquée")} className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" />
+      </label>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={read} disabled={pending || text.trim().length < 3} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-navy px-3.5 text-sm font-medium text-white disabled:opacity-50">
+          <Sparkles size={15} aria-hidden /> {pending ? t("Reading…") : t("Fill in the form")}
+        </button>
+        {note && <span role="status" className={`text-sm ${tone}`}>{note.msg}</span>}
+      </div>
+    </div>
   );
 }
 

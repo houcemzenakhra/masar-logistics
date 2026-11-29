@@ -30,6 +30,9 @@ class _NewOrderScreenState extends ConsumerState<NewOrderScreen> {
   final _exchangeNote = TextEditingController();
   int? _wilaya;
   Commune? _commune;
+  /// Commune from the address reader, until the commune list is loaded.
+  int? _readCommune;
+  int _fills = 0;
   String _type = 'home';
   String? _desk;
   bool _partial = false;
@@ -45,6 +48,50 @@ class _NewOrderScreenState extends ConsumerState<NewOrderScreen> {
     super.dispose();
   }
 
+  /// Reads an address pasted from a customer's message and fills in wilaya, commune and street.
+  Future<void> _pasteAddress() async {
+    final text = TextEditingController();
+    final pasted = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Address from the customer')),
+        content: TextField(controller: text, autofocus: true, maxLines: 3, maxLength: 300, decoration: InputDecoration(hintText: tr('e.g. cité 500 logts Bab Ezzouar près de la mosquée'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, text.text.trim()), child: Text(tr('Fill in the form'))),
+        ],
+      ),
+    );
+    text.dispose();
+    if (pasted == null || pasted.length < 3 || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final a = await ref.read(apiProvider).post('/addresses/read', {'text': pasted});
+      final w = a['wilayaId'] as int?;
+      if (w == null) {
+        messenger.showSnackBar(SnackBar(content: Text(tr('Could not tell the wilaya from this address. Choose it below.'))));
+        return;
+      }
+      setState(() {
+        _type = 'home';
+        _wilaya = w;
+        _commune = null;
+        _readCommune = a['communeId'] as int?;
+        _fills++;
+        _address.text = [a['street'], a['landmark']].whereType<String>().where((x) => x.isNotEmpty).join(', ');
+      });
+      messenger.showSnackBar(SnackBar(
+        content: Text(a['confidence'] == 'high'
+            ? tr('Filled in. Check it before creating the order.')
+            : a['communeId'] != null
+                ? tr('Filled in, but check the commune: the address was not fully clear.')
+                : tr('Wilaya found. Choose the commune below.')),
+      ));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
@@ -55,7 +102,7 @@ class _NewOrderScreenState extends ConsumerState<NewOrderScreen> {
         'recipientLang': _lang,
         'destWilayaId': _wilaya,
         'deliveryType': _type,
-        if (_type == 'home') 'communeId': _commune!.id,
+        if (_type == 'home') 'communeId': _commune?.id ?? _readCommune,
         if (_type == 'home') 'address': _address.text.trim(),
         if (_type == 'desk') 'stopDeskId': _desk,
         if (_partial) 'allowPartial': true,
@@ -116,6 +163,10 @@ class _NewOrderScreenState extends ConsumerState<NewOrderScreen> {
             },
           ),
           const SizedBox(height: 10),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(onPressed: _pasteAddress, icon: const Icon(Icons.auto_awesome, size: 18), label: Text(tr('Paste the address as the customer wrote it'))),
+          ),
           wilayas.when(
             loading: () => const LinearProgressIndicator(),
             error: (e, _) => ErrorRetry(error: e, onRetry: () => ref.invalidate(wilayasProvider)),
@@ -124,9 +175,11 @@ class _NewOrderScreenState extends ConsumerState<NewOrderScreen> {
               isExpanded: true,
               decoration: InputDecoration(labelText: tr('Wilaya')),
               items: [for (final w in list) DropdownMenuItem(value: w.id, child: Text(w.label))],
+              key: ValueKey('w$_fills'),
               onChanged: (v) => setState(() {
                 _wilaya = v;
                 _commune = null;
+                _readCommune = null;
                 _desk = null;
                 _type = 'home';
               }),
@@ -163,8 +216,8 @@ class _NewOrderScreenState extends ConsumerState<NewOrderScreen> {
               loading: () => const LinearProgressIndicator(),
               error: (e, _) => ErrorRetry(error: e, onRetry: () => ref.invalidate(communesProvider(_wilaya!))),
               data: (list) => DropdownButtonFormField<int>(
-                key: ValueKey(_wilaya),
-                initialValue: _commune?.id,
+                key: ValueKey('$_wilaya-$_fills'),
+                initialValue: _commune?.id ?? (list.any((c) => c.id == _readCommune) ? _readCommune : null),
                 isExpanded: true,
                 decoration: InputDecoration(labelText: tr('Commune')),
                 items: [for (final c in list) DropdownMenuItem(value: c.id, child: Text(c.label))],

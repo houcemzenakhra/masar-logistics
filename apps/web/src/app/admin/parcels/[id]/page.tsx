@@ -5,6 +5,7 @@ import { ParcelDetail } from "@/components/parcel-detail";
 import { t } from "@/lib/i18n";
 import { requireStaff } from "@/lib/session";
 import { getDb } from "@/server/db";
+import { getRiskPolicy } from "@/server/services/risk";
 import { listCouriers } from "@/server/services/directory";
 import { getBag } from "@/server/services/linehaul";
 import { listClaims } from "@/server/services/claims";
@@ -31,7 +32,7 @@ export default async function AdminParcel({ params }: { params: Promise<{ id: st
   return (
     <>
       <Link href="/admin/parcels" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} className="rtl:-scale-x-100" /> {t("Parcels")}</Link>
-      <ParcelDetail p={p} session={s} couriers={couriers.filter((c) => c.isActive)} bag={bag} sms={sms} door={{ proofs, requests, claims }} returns={{ history, ...linked }} />
+      <ParcelDetail p={p} session={s} couriers={couriers.filter((c) => c.isActive)} bag={bag} sms={sms} door={{ proofs, requests, claims }} returns={{ history, ...linked }} riskPolicy={await getRiskPolicy(db)} />
     </>
   );
 }

@@ -4,6 +4,7 @@ import { hashPassword } from "../auth";
 import { memoryDb, type DB } from "../db";
 import { ledgerLines, merchants, parcels, smsMessages, users } from "../schema";
 import { seedReference } from "../seed";
+import { setRiskPolicy } from "./risk";
 import { deliver } from "./delivery";
 import { createDesk, deskFee, getDeskSettings, listDesks, setDeskActive } from "./desks";
 import { acct, balance, courierCash, merchantOwed } from "./ledger";
@@ -18,6 +19,8 @@ let merchantId: string;
 beforeAll(async () => {
   db = await memoryDb();
   const hubId = await seedReference(db);
+  // These tests are about the parcel flow; the risk score has its own tests.
+  await setRiskPolicy(db, { enabled: false, confirmAt: 40, holdAt: 70 });
   const [m] = await db.insert(merchants).values({ name: "Shop", phone: "0550 00 00 01", wilayaId: 16, address: "1 rue Didouche" }).returning();
   const [o] = await db.insert(merchants).values({ name: "Other", phone: "0550 00 00 02", wilayaId: 16 }).returning();
   merchantId = m.id;

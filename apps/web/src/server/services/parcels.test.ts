@@ -5,6 +5,7 @@ import { quote } from "../domain/pricing";
 import { canTransition, nextStatuses } from "../domain/state";
 import { merchants, users } from "../schema";
 import { seedReference } from "../seed";
+import { setRiskPolicy } from "./risk";
 import { balance, acct, courierCash, handover, merchantOwed, payout } from "./ledger";
 import { optimise, pathKm } from "../domain/route";
 import { hubs } from "../schema";
@@ -21,6 +22,8 @@ let admin: Actor, hub: Actor, courier: Actor, other: Actor, merchant: Actor;
 beforeAll(async () => {
   db = await memoryDb();
   const hubId = (hubIds = await seedReference(db));
+  // These tests are about the parcel flow; the risk score has its own tests.
+  await setRiskPolicy(db, { enabled: false, confirmAt: 40, holdAt: 70 });
   const [m] = await db.insert(merchants).values({ name: "Shop", phone: "0", wilayaId: 16 }).returning();
   const pw = await hashPassword("x");
   const mk = async (role: Actor["role"], email: string, merchantId: string | null = null): Promise<Actor> => {

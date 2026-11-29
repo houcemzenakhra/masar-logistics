@@ -77,6 +77,7 @@ with `ADMIN_EMAIL` and `ADMIN_PASSWORD` instead, and leave out the demo settings
 | `FCM_SERVICE_ACCOUNT` | optional | Firebase service account JSON, to push notifications to phones |
 | `OSRM_URL` | optional | An OSRM routing server with the Algeria map. Without it, routes and expected times use straight-line estimates |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE` | optional | WhatsApp Cloud API, with an approved template (default `masar_update`, body "Masar: {{1}}") in French and Arabic |
+| `AI_GATEWAY_API_KEY`, `AI_ADDRESS_MODEL` | optional | Vercel AI Gateway, for the address reader (default model `anthropic/claude-haiku-5.5`). On Vercel the project's OIDC token is used without a key. Without either, addresses are read by matching place names only |
 
 ### Checks
 
@@ -117,6 +118,25 @@ A double-entry ledger (`src/server/services/ledger.ts`). Every transaction's lin
 | Returned | Merchant (return fee) | Returns revenue |
 
 Balances are always computed from the lines, never stored.
+
+### Delivery risk
+
+Each cash-on-delivery order gets a score from 0 to 100 when it is made
+(`src/server/services/risk.ts`): earlier orders to the same phone with any merchant (refused,
+not answered, delivered), confirmations the recipient declined, other orders on the way, a phone
+that is not a valid mobile, a high amount on a first order, a commune typed by hand. From 40 the
+recipient must confirm the order first; from 70 the order is held until the merchant or
+operations sends it anyway. Both thresholds are set on Delivery risk, which also shows whether
+high-risk orders really come back more often. Reasons never name another merchant.
+
+### Address reader
+
+Merchants paste an address as the customer wrote it ("cité 500 logts bab ezzouar près de la
+mosquée", Arabic, Darija, French) and the order form is filled in (`src/server/services/address.ts`,
+`POST /api/v1/addresses/read`). Place names are matched against the directory first; what is
+left goes to an AI model through Vercel AI Gateway, and its answer is checked against the
+directory, so it cannot invent a commune. Spreadsheet imports use it for rows without a clear
+wilaya or commune. Answers are cached.
 
 ### Linehaul: bags and manifests
 

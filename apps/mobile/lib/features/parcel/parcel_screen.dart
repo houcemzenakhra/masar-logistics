@@ -58,6 +58,25 @@ class ParcelScreen extends ConsumerWidget {
                   ]),
                 ]),
               ),
+              if (p.riskHold && p.status == 'created' && (merchant || user.role == 'admin')) ...[
+                const SizedBox(height: 12),
+                CardBox(
+                  color: MasarColors.dangerSoft,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(tr('On hold: high risk of a return'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    const SizedBox(height: 4),
+                    for (final r in p.riskReasons.where((r) => r.$1 != 'delivered')) Text('− ${tr(riskReasonTexts[r.$1] ?? r.$1, {'n': r.$2 ?? ''})}', style: const TextStyle(color: MasarColors.ink2)),
+                    const SizedBox(height: 10),
+                    FilledButton(
+                      onPressed: () async {
+                        final r = await runAction(context, () => ref.read(apiProvider).post('/parcels/${p.id}/release', {}), done: tr('Sent anyway. It will be picked up with the next round.'));
+                        if (r != null) ref.invalidate(parcelDetailProvider(id));
+                      },
+                      child: Text(tr('Send anyway')),
+                    ),
+                  ]),
+                ),
+              ],
               if (p.awaitingConfirmation && (merchant || user.role == 'admin')) ...[
                 const SizedBox(height: 12),
                 CardBox(
@@ -109,6 +128,7 @@ class ParcelScreen extends ConsumerWidget {
                   if (!merchant) InfoRow(tr('Merchant'), p.merchantName),
                   if (p.courierName != null) InfoRow(tr('Courier'), p.courierName!),
                   InfoRow(tr('Delivery attempts'), '${p.attempts}'),
+                  if ((merchant || user.role == 'admin') && p.riskScore != null && p.codAmount > 0) InfoRow(tr('Delivery risk'), '${p.riskScore} / 100', valueStyle: TextStyle(fontWeight: FontWeight.w700, color: p.riskScore! >= 70 ? MasarColors.danger : p.riskScore! >= 40 ? MasarColors.warn : MasarColors.ok)),
                 ]),
               ),
               if (d.proofs.isNotEmpty || p.failReason != null || p.preferredDate != null || p.instructions.isNotEmpty || p.rating != null) ...[

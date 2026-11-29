@@ -50,6 +50,11 @@ const TEXTS = {
     fr: ["Commande confirmée", "{name} a confirmé {tracking}. Le colis peut être ramassé."],
     ar: ["تم تأكيد الطلب", "أكّد {name} الطلب {tracking}. يمكن استلامه الآن."],
   },
+  held: {
+    en: ["Order on hold", "{tracking} for {name} has a high risk of return (score {score}). It waits until you send it anyway or cancel it."],
+    fr: ["Commande en attente", "{tracking} pour {name} a un risque élevé de retour (score {score}). Elle attend que vous l'envoyiez quand même ou l'annuliez."],
+    ar: ["طلب معلّق", "الطلب {tracking} لـ {name} معرّض لخطر إرجاع مرتفع (التقييم {score}). ينتظر حتى ترسله رغم ذلك أو تلغيه."],
+  },
   declined: {
     en: ["Order declined", "{name} declined {tracking}. It was cancelled; no fees."],
     fr: ["Commande refusée", "{name} a refusé {tracking}. Elle est annulée, sans frais."],

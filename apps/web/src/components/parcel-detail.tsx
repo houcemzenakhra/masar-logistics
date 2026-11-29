@@ -1,6 +1,6 @@
 import { MessageSquareQuote, Printer, Star } from "lucide-react";
 import Link from "next/link";
-import { confirmOrderAction, deliverAction, measureAction, transitionAction } from "@/app/actions";
+import { confirmOrderAction, deliverAction, measureAction, releaseHoldAction, transitionAction } from "@/app/actions";
 import { dateTime } from "@/lib/format";
 import { place, t } from "@/lib/i18n";
 import type { Session } from "@/server/auth";
@@ -11,6 +11,7 @@ import { FAIL_REASONS, REASON_TEXT } from "@/server/services/notify";
 import type { getParcel } from "@/server/services/parcels";
 import type { listRequests } from "@/server/services/recipient";
 import type { RecipientHistory, linkedParcels } from "@/server/services/returns";
+import { RISK_TEXT, levelOf, type RiskCode, type RiskPolicy } from "@/server/services/risk";
 import { ActionForm, Submit } from "./forms";
 import { ProgressRail, Timeline } from "./tracking";
 import { Badge, Card, CardHeader, Field, Input, LinkButton, Money, Select, StatusBadge } from "./ui";
@@ -147,6 +148,59 @@ function Confirmation({ p }: { p: Parcel }) {
   );
 }
 
+const LEVEL = { low: ["Low risk", "success"], medium: ["Medium risk", "warn"], high: ["High risk", "danger"] } as const;
+export const riskReasonText = (r: { code: string; n?: number }) => t(RISK_TEXT[r.code as RiskCode] ?? r.code, { n: r.n ?? "" });
+
+/** The order's cash-on-delivery risk and why. Not shown to couriers or hubs. */
+function RiskCard({ p, policy }: { p: Parcel; policy: RiskPolicy }) {
+  if (p.riskScore == null || p.codAmount <= 0) return null;
+  const level = levelOf(p.riskScore, policy);
+  const [label, tone] = LEVEL[level];
+  return (
+    <Card className="p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[15px] font-semibold">{t("Delivery risk")}</h2>
+        <Badge tone={tone}>{t(label)} · <span className="tnum">{p.riskScore}</span></Badge>
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-paper ring-1 ring-inset ring-line" aria-hidden>
+        <div className={`h-full rounded-full ${level === "high" ? "bg-danger" : level === "medium" ? "bg-warn" : "bg-success"}`} style={{ width: `${Math.max(4, p.riskScore)}%` }} />
+      </div>
+      {p.riskReasons.length > 0 ? (
+        <ul className="mt-3 space-y-1.5 text-sm">
+          {p.riskReasons.map((r) => (
+            <li key={r.code} className={`flex gap-2 ${r.code === "delivered" ? "text-success" : "text-ink-2"}`}>
+              <span aria-hidden>{r.code === "delivered" ? "+" : "−"}</span>
+              {riskReasonText(r)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-sm text-muted">{t("No earlier orders to this phone, nothing unusual in the order.")}</p>
+      )}
+      <p className="mt-3 text-xs text-muted">{t("From this phone's orders across Masar in the last 12 months. No names or shops are shared.")}</p>
+    </Card>
+  );
+}
+
+function Hold({ p }: { p: Parcel }) {
+  return (
+    <Card className="border-danger/40 bg-danger-soft/40">
+      <CardHeader title={t("On hold: high risk of a return")} hint={t("It is not picked up until you send it anyway. Calling the recipient first, or asking for payment before shipping, avoids paying a return fee for nothing.")} />
+      <div className="flex flex-wrap gap-3 p-5">
+        <ActionForm action={releaseHoldAction}>
+          <input type="hidden" name="parcelId" value={p.id} />
+          <Submit>{t("Send anyway")}</Submit>
+        </ActionForm>
+        <ActionForm action={transitionAction}>
+          <input type="hidden" name="parcelId" value={p.id} />
+          <input type="hidden" name="to" value="cancelled" />
+          <Submit variant="danger">{t("Cancel the order")}</Submit>
+        </ActionForm>
+      </div>
+    </Card>
+  );
+}
+
 /** Handing the parcel over: at the door (admin), or at the stop desk against the recipient's code. */
 function HandOver({ p, session }: { p: Parcel; session: Session }) {
   const desk = p.status === "ready_for_pickup";
@@ -192,7 +246,8 @@ function History({ h }: { h: RecipientHistory }) {
   );
 }
 
-export function ParcelDetail({ p, session, couriers = [], bag, sms, door, returns }: { p: Parcel; session: Session; couriers?: { id: string; name: string }[]; bag?: { id: string; code: string } | null; sms?: Sms[]; door?: DoorInfo; returns?: ReturnsInfo }) {
+export function ParcelDetail({ p, session, couriers = [], bag, sms, door, returns, riskPolicy }: { p: Parcel; session: Session; couriers?: { id: string; name: string }[]; bag?: { id: string; code: string } | null; sms?: Sms[]; door?: DoorInfo; returns?: ReturnsInfo; riskPolicy?: RiskPolicy }) {
+  const sees = session.role === "merchant" || session.role === "admin";
   // Delivery goes through the hand-over form (code, partial delivery); the rest are one-click moves.
   const next = nextStatuses(p.status as Status, session.role);
   const handOver = next.includes("delivered") && (session.role === "admin" || session.role === "hub");
@@ -215,7 +270,8 @@ export function ParcelDetail({ p, session, couriers = [], bag, sms, door, return
           <div className="mt-7"><ProgressRail status={p.status} /></div>
         </Card>
 
-        {p.confirmation === "pending" && p.status === "created" && (session.role === "merchant" || session.role === "admin") && <Confirmation p={p} />}
+        {p.riskHold && p.status === "created" && sees && <Hold p={p} />}
+        {p.confirmation === "pending" && p.status === "created" && sees && <Confirmation p={p} />}
 
         {next.length > 0 && (
           <Card>
@@ -321,6 +377,7 @@ export function ParcelDetail({ p, session, couriers = [], bag, sms, door, return
             <Row k="Created">{dateTime(p.createdAt)}</Row>
           </dl>
         </Card>
+        {sees && riskPolicy && <RiskCard p={p} policy={riskPolicy} />}
         {returns?.history && <History h={returns.history} />}
         {(session.role === "admin" || (session.role === "hub" && p.currentHubId === session.hubId)) && p.kind === "delivery" && !["delivered", "returned", "cancelled", "lost"].includes(p.status) && (
           <Card className="p-5">

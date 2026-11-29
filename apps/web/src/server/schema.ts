@@ -290,6 +290,12 @@ export const parcels = pgTable(
     heightCm: integer("height_cm"),
     /** Expected arrival at the door, from the courier's planned route. */
     eta: timestamp("eta", { withTimezone: true }),
+    /** Chance the recipient refuses or cannot be reached, 0 to 100, worked out when the order is made. */
+    riskScore: integer("risk_score"),
+    /** Why, as codes with a count: see services/risk.ts. */
+    riskReasons: jsonb("risk_reasons").$type<{ code: string; n?: number }[]>().notNull().default([]),
+    /** Held for a high risk: no pickup until the merchant or operations sends it anyway. */
+    riskHold: boolean("risk_hold").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
@@ -696,3 +702,10 @@ export const bagChecks = pgTable(
   },
   (t) => [uniqueIndex("bag_checks_bag_tracking_idx").on(t.bagId, t.tracking)],
 );
+
+/** Addresses already read by the address reader, so the same text is not sent twice. */
+export const addressLookups = pgTable("address_lookups", {
+  key: text("key").primaryKey(),
+  result: jsonb("result").notNull(),
+  createdAt: createdAt(),
+});

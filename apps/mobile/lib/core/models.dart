@@ -88,6 +88,9 @@ class Parcel {
     this.allowPartial = false,
     this.exchange = false,
     this.exchangeNote = '',
+    this.riskScore,
+    this.riskReasons = const [],
+    this.riskHold = false,
     this.collectedAmount,
     this.kind = 'delivery',
     this.daysWaiting,
@@ -140,6 +143,15 @@ class Parcel {
   /// The courier collects [exchangeNote] from the recipient on delivery.
   final bool exchange;
   final String exchangeNote;
+
+  /// 0 to 100: how likely the recipient is to refuse or not answer. Null for old orders.
+  final int? riskScore;
+
+  /// Why, as (code, count). See [riskReasonText].
+  final List<(String, int?)> riskReasons;
+
+  /// Held for a high risk: not picked up until the merchant sends it anyway.
+  final bool riskHold;
   final int? collectedAmount;
 
   /// delivery | return_leg (goods coming back to the merchant).
@@ -201,6 +213,9 @@ class Parcel {
         allowPartial: j['allowPartial'] == true,
         exchange: j['exchange'] == true,
         exchangeNote: _str(j['exchangeNote']),
+        riskScore: (j['riskScore'] as num?)?.toInt(),
+        riskReasons: [for (final r in (j['riskReasons'] as List?) ?? const []) ((r as Map)['code'] as String, (r['n'] as num?)?.toInt())],
+        riskHold: j['riskHold'] == true,
         collectedAmount: (j['collectedAmount'] as num?)?.toInt(),
         kind: (j['kind'] as String?) ?? 'delivery',
         daysWaiting: (j['daysWaiting'] as num?)?.toInt(),
@@ -493,3 +508,16 @@ const claimKinds = <String, String>{'damaged': 'Damaged', 'missing_items': 'Item
 const claimStatus = <String, String>{'open': 'Under review', 'approved': 'Approved', 'rejected': 'Declined'};
 const bagStatus = <String, String>{'open': 'Open', 'sealed': 'Sealed', 'in_transit': 'On a truck', 'received': 'Received'};
 const manifestStatus = <String, String>{'open': 'Loading', 'departed': 'On the road', 'arrived': 'Arrived'};
+
+/// Sentences for the risk reasons, the same as on the website.
+const riskReasonTexts = {
+  'refused': 'Earlier orders refused: {n}',
+  'unreachable': 'Earlier orders where nobody answered: {n}',
+  'declined': 'Order confirmations declined: {n}',
+  'delivered': 'Earlier orders delivered: {n}',
+  'open_orders': 'Other orders on the way to this phone: {n}',
+  'bad_phone': 'Not a valid Algerian mobile number',
+  'high_cod': 'High amount to collect',
+  'new_high_cod': 'First order, and a high amount',
+  'unclear_address': 'Commune typed by hand, not chosen from the list',
+};

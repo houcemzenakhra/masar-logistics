@@ -6,6 +6,7 @@ import { chargeableKg, parseSize, quote, tierFor, type Size } from "../domain/pr
 import { normalizeMobile } from "../phone";
 import { communes, importBatches, merchants, parcels, rateTiers, wilayas } from "../schema";
 import { DomainError, createParcel, getPricingSettings, type Actor } from "./parcels";
+import { aiConfigured, readAddress } from "./address";
 
 /**
  * Bulk orders from a spreadsheet. A file is read and every row checked first; the merchant sees
@@ -204,8 +205,8 @@ export function guessPlace(address: string, ref: Pick<Ref, "wilayas" | "communes
 
 // ---------- matching places ----------
 
-type W = { id: number; name: string; nameAr: string; zone: number; hubId: string };
-type C = { id: number; wilayaId: number; name: string; nameAr: string };
+export type W = { id: number; name: string; nameAr: string; zone: number; hubId: string };
+export type C = { id: number; wilayaId: number; name: string; nameAr: string };
 
 function distance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
@@ -378,6 +379,9 @@ async function flagDuplicates(q: Q, merchantId: string, rows: CheckedRow[]) {
   }
 }
 
+/** At most this many rows of a file go to the AI address reader. */
+const AI_ROWS = 200;
+
 export async function checkRecords(q: Q, merchantId: string, records: Partial<Record<Field, string>>[], firstLine = 2) {
   if (records.length === 0) throw new DomainError("The file has no orders under the header row.");
   if (records.length > MAX_ROWS) throw new DomainError("At most 1000 orders per file. Split it into smaller files.");
@@ -387,6 +391,20 @@ export async function checkRecords(q: Q, merchantId: string, records: Partial<Re
     const g = guessPlace([r.commune, r.wilaya, r.address].filter(Boolean).join(" "), ref);
     if (!r.wilaya?.trim() && g.wilaya) r.wilaya = String(g.wilaya.id);
     if (!r.commune?.trim() && g.commune) r.commune = g.commune.name;
+  }
+  // What the place names did not settle, the address reader tries (when an AI model is set up).
+  if (aiConfigured()) {
+    const unsure = records.filter((r) => r.address?.trim() && (!r.wilaya?.trim() || !r.commune?.trim())).slice(0, AI_ROWS);
+    for (let i = 0; i < unsure.length; i += 5) {
+      await Promise.all(
+        unsure.slice(i, i + 5).map(async (r) => {
+          const a = await readAddress(q, [r.address, r.commune, r.wilaya].filter(Boolean).join(", "), { ref });
+          if (a.confidence === "low") return;
+          if (!r.wilaya?.trim() && a.wilayaId) r.wilaya = String(a.wilayaId);
+          if (!r.commune?.trim() && a.commune && String(a.wilayaId) === (matchWilaya(r.wilaya ?? "", ref.wilayas)?.id.toString() ?? "")) r.commune = a.commune;
+        }),
+      );
+    }
   }
   const rows = records.map((r, i) => checkRecord(r, firstLine + i, ref));
   await flagDuplicates(q, merchantId, rows);

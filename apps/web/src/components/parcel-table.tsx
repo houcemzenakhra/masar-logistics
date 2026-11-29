@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ago } from "@/lib/format";
 import { place, t } from "@/lib/i18n";
 import type { ParcelView } from "@/server/services/parcels";
-import { Money, Mono, StatusBadge, Table, Td } from "./ui";
+import { Badge, Money, Mono, StatusBadge, Table, Td } from "./ui";
 
 const WITH_COURIER = ["pickup_assigned", "out_for_delivery"];
 
@@ -27,7 +27,7 @@ export function ParcelTable({ rows, base, showMerchant = false, select = false }
                   <Money value={p.codAmount} className="text-sm font-semibold" />
                 </div>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <StatusBadge status={p.status} />
+                  <span className="flex flex-wrap gap-1.5"><StatusBadge status={p.status} />{p.riskHold && p.status === "created" && <Badge tone="danger">{t("On hold")}</Badge>}</span>
                   <span className="text-[13px] text-muted">{place(p.destWilaya, p.destWilayaAr)} · {ago(p.updatedAt)}</span>
                 </div>
               </Link>
@@ -63,6 +63,7 @@ export function ParcelTable({ rows, base, showMerchant = false, select = false }
               <Td><Money value={p.codAmount} /></Td>
               <Td>
                 <StatusBadge status={p.status} />
+                {p.riskHold && p.status === "created" && <span className="ms-1.5"><Badge tone="danger">{t("On hold")}</Badge></span>}
                 {p.courierName && WITH_COURIER.includes(p.status) && <p className="mt-1 text-[12px] text-muted">{p.courierName}</p>}
               </Td>
               <Td className="whitespace-nowrap text-[13px] text-muted">{ago(p.updatedAt)}</Td>

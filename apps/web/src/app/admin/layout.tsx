@@ -18,6 +18,7 @@ const ADMIN: NavItem[] = [
   { href: "/admin/merchants", label: "Merchants", icon: "store" },
   { href: "/admin/finance", label: "Finance", icon: "banknote" },
   { href: "/admin/claims", label: "Claims", icon: "claims" },
+  { href: "/admin/risk", label: "Delivery risk", icon: "shield" },
   { href: "/admin/network", label: "Network", icon: "network" },
   { href: "/admin/desks", label: "Stop desks", icon: "building" },
   { href: "/admin/pricing", label: "Pricing", icon: "tags" },

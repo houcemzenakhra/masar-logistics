@@ -25,7 +25,7 @@ export const canUse = (staffRole: StaffRole | undefined, area: Area) => AREAS[st
 export function areaOf(path: string): Area {
   const rules: [RegExp, Area][] = [
     [/^\/admin\/?$/, "overview"],
-    [/^\/admin\/parcels/, "parcels"],
+    [/^\/admin\/(parcels|risk)/, "parcels"],
     [/^\/admin\/analytics/, "analytics"],
     [/^\/admin\/(dispatch|live|scan|sorting|linehaul|desks|couriers)/, "dispatch"],
     [/^\/admin\/finance/, "finance"],
