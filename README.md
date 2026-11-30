@@ -121,6 +121,14 @@ A double-entry ledger (`src/server/services/ledger.ts`). Every transaction's lin
 
 Balances are always computed from the lines, never stored.
 
+### Courier pay
+
+Couriers are paid per delivery and per pickup, with extra for deliveries to the highlands and the
+south, a bonus above a success rate, less cash shortfalls marked to take from pay (Finance →
+Courier pay, with a printable pay slip per courier). Couriers see the month so far in the app
+(My earnings). Each courier may hold cash up to a limit (company-wide, or set per courier under
+Cash checks); at the limit they get no new cash deliveries until they hand the cash in.
+
 ### Card payments
 
 Recipients can pay for a parcel by CIB or Edahabia card before delivery, from the tracking page

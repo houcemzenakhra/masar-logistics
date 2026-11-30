@@ -68,6 +68,7 @@ class _CourierHomeState extends ConsumerState<CourierHome> with WidgetsBindingOb
         title: Text(tr('Hello {name}', {'name': user.firstName})),
         actions: [
           const InboxBell(),
+          IconButton(tooltip: tr('My earnings'), onPressed: () => context.push('/earnings'), icon: const Icon(Icons.account_balance_wallet_outlined)),
           IconButton(tooltip: tr('Settings'), onPressed: () => context.push('/settings'), icon: const Icon(Icons.settings_outlined)),
         ],
         bottom: PreferredSize(
@@ -356,6 +357,18 @@ class _CashTab extends ConsumerWidget {
               Text(tr('Hand it in at your hub at the end of the day. The hub records it and this goes back to zero.'), style: const TextStyle(color: Colors.white70, height: 1.4)),
             ]),
           ),
+          if (t.cashLimit > 0 && t.cash >= t.cashLimit * 0.8) ...[
+            const SizedBox(height: 12),
+            CardBox(
+              color: t.cash >= t.cashLimit ? MasarColors.dangerSoft : MasarColors.warnSoft,
+              child: Text(
+                t.cash >= t.cashLimit
+                    ? tr('Hand in your cash at the hub: no new cash deliveries until then.')
+                    : tr('Cash you hold: {x} of {y} DZD', {'x': money(t.cash), 'y': money(t.cashLimit)}),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           CardBox(
             child: Column(children: [

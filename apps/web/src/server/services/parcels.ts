@@ -13,6 +13,7 @@ import { FAIL_REASONS, REASON_TEXT, merchantUsers, notify, type FailReason } fro
 import { queueParcelSms } from "./sms";
 import { announceHold, assessOrder } from "./risk";
 import { flagRefund } from "./payments";
+import { checkCashLimit } from "./money";
 
 import { DomainError } from "./errors";
 export { DomainError };
@@ -395,6 +396,7 @@ export async function transition(db: Q, input: TransitionInput) {
     if (to === "pickup_assigned" && p.confirmation === "pending") {
       throw new DomainError(`${p.tracking} is waiting for the recipient to confirm the order`);
     }
+    if (to === "out_for_delivery" && input.courierId && p.codAmount > 0) await checkCashLimit(tx, input.courierId);
     if (to === "pickup_assigned" && p.riskHold) {
       throw new DomainError(`${p.tracking} is on hold for its risk: send it anyway first`);
     }

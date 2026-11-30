@@ -38,14 +38,15 @@ export default async function Pay({ searchParams }: { searchParams: Promise<{ mo
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
         <Card>
           <CardHeader title={t("Pay for {m}", { m: month })} hint={t("Total {x} DZD", { x: new Intl.NumberFormat("en-US").format(total) })} />
-          <Table head={["Courier", "Delivered", "Picked up", "Success", "Base", "Bonus", "Deducted", "To pay", ""]} empty={rows.length === 0}>
+          <Table head={["Courier", "Delivered", "Picked up", "Success", "Base", "Far zones", "Bonus", "Deducted", "To pay", ""]} empty={rows.length === 0}>
             {rows.map((r) => (
               <tr key={r.courierId}>
-                <Td><span className="font-medium">{r.name}</span><span className="block text-[13px] text-muted">{r.hub ? t(r.hub) : ""}</span></Td>
+                <Td><Link href={`/payslip/${r.courierId}?month=${month}`} className="font-medium hover:text-accent">{r.name}</Link><span className="block text-[13px] text-muted">{r.hub ? t(r.hub) : ""}</span></Td>
                 <Td className="tnum">{r.deliveries}</Td>
                 <Td className="tnum">{r.pickups}</Td>
                 <Td className="tnum">{r.success == null ? "—" : `${r.success}%`}</Td>
                 <Td><Money value={r.base} /></Td>
+                <Td><Money value={r.zoneExtra} /></Td>
                 <Td><Money value={r.bonus} /></Td>
                 <Td className={r.deductions ? "text-danger" : ""}><Money value={r.deductions} /></Td>
                 <Td className="font-semibold"><Money value={r.total} /></Td>
@@ -71,6 +72,9 @@ export default async function Pay({ searchParams }: { searchParams: Promise<{ mo
             <Field label={t("Per pickup (DZD)")}><Input name="perPickup" type="number" min={0} defaultValue={rates.perPickup} /></Field>
             <Field label={t("Bonus (DZD)")}><Input name="bonus" type="number" min={0} defaultValue={rates.bonus} /></Field>
             <Field label={t("Bonus from a success rate of (%)")}><Input name="bonusThreshold" type="number" min={0} max={100} defaultValue={rates.bonusThreshold} /></Field>
+            <Field label={t("Extra per delivery to the highlands (DZD)")}><Input name="extraHighlands" type="number" min={0} defaultValue={rates.extraHighlands} /></Field>
+            <Field label={t("Extra per delivery to the south (DZD)")}><Input name="extraSouth" type="number" min={0} defaultValue={rates.extraSouth} /></Field>
+            <Field label={t("Cash a courier may hold (DZD)")} hint={t("Over it, no new cash deliveries until they hand it in. 0: no limit.")}><Input name="cashLimit" type="number" min={0} defaultValue={rates.cashLimit} /></Field>
             <Submit>{t("Save")}</Submit>
           </ActionForm>
         </Card>

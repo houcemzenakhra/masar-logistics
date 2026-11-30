@@ -131,7 +131,7 @@ describe("payouts", () => {
 
 describe("courier pay", () => {
   it("pays per delivery and pickup, adds the bonus, takes the deducted shortfall, once", async () => {
-    await setPayRates(db, { perDelivery: 150, perPickup: 50, bonusThreshold: 90, bonus: 3000 });
+    await setPayRates(db, { perDelivery: 150, perPickup: 50, bonusThreshold: 90, bonus: 3000, extraHighlands: 0, extraSouth: 0, cashLimit: 0 });
     const [row] = await paySheet(db, month);
     expect(row).toMatchObject({ deliveries: 3, pickups: 3, failed: 0, success: 100, base: 600, bonus: 3000, deductions: 1000, total: 2600, paid: false });
     await recordPay(db, month, courier.userId, admin);

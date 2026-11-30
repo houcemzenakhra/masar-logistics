@@ -5,10 +5,11 @@
  */
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { Q } from "../db";
-import { cashHandovers, courierPayRuns, hubs, ledgerLines, ledgerTxns, merchants, parcelEvents, parcels, payoutBatches, payoutRequests, settings, users } from "../schema";
+import { cashHandovers, courierPayRuns, hubs, ledgerLines, ledgerTxns, merchants, parcelEvents, parcels, payoutBatches, payoutRequests, settings, users, wilayas } from "../schema";
 import { acct, balance, courierCash, merchantOwed, post } from "./ledger";
 import { admins, merchantUsers, notify } from "./notify";
-import { DomainError, type Actor } from "./parcels";
+import { DomainError } from "./errors";
+import type { Actor } from "./parcels";
 
 const fmt = (n: number) => new Intl.NumberFormat("en-US").format(n);
 const code = (prefix: string) => `${prefix}-${String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0")}`;
@@ -20,9 +21,19 @@ export const SUSPENSE_CASH_OVER = "suspense:cash_over";
 // ---------- settings ----------
 
 export type CompanyDetails = { legalName: string; address: string; nif: string; rc: string; nis: string; ai: string; phone: string; email: string };
-export type CourierPayRates = { perDelivery: number; perPickup: number; bonusThreshold: number; bonus: number };
+export type CourierPayRates = {
+  perDelivery: number;
+  perPickup: number;
+  bonusThreshold: number;
+  bonus: number;
+  /** Added per delivery to a wilaya of the highlands (zone 2) or the south (zone 3): longer rides. */
+  extraHighlands: number;
+  extraSouth: number;
+  /** Most cash a courier may hold; above it they get no new deliveries until they hand it in. 0: no limit. */
+  cashLimit: number;
+};
 const COMPANY: CompanyDetails = { legalName: "Masar", address: "", nif: "", rc: "", nis: "", ai: "", phone: "", email: "" };
-const PAY: CourierPayRates = { perDelivery: 150, perPickup: 50, bonusThreshold: 90, bonus: 3000 };
+const PAY: CourierPayRates = { perDelivery: 150, perPickup: 50, bonusThreshold: 90, bonus: 3000, extraHighlands: 50, extraSouth: 150, cashLimit: 150_000 };
 
 async function getSetting<T>(q: Q, key: string, fallback: T): Promise<T> {
   const [r] = await q.select().from(settings).where(eq(settings.key, key));
@@ -35,6 +46,7 @@ export const getCompany = (q: Q) => getSetting(q, "company", COMPANY);
 export const setCompany = (q: Q, v: CompanyDetails) => setSetting(q, "company", v);
 export const getPayRates = (q: Q) => getSetting(q, "courierPay", PAY);
 export async function setPayRates(q: Q, v: CourierPayRates) {
+  for (const k of Object.keys(PAY) as (keyof CourierPayRates)[]) if (v[k] === undefined) throw new DomainError(`${k} is missing`);
   for (const [k, n] of Object.entries(v)) if (!Number.isInteger(n) || n < 0) throw new DomainError(`${k} must be a whole number, 0 or more`);
   if (v.bonusThreshold > 100) throw new DomainError("The bonus threshold is a percentage, at most 100");
   await setSetting(q, "courierPay", v);
@@ -260,10 +272,53 @@ export async function getHandover(q: Q, id: string) {
   return { ...r.h, courier: r.courier, courierPhone: r.courierPhone, hub: r.hub, receivedByName: by?.name ?? "" };
 }
 
-/** Couriers of a hub (or all) with the cash each holds now. */
+/** Couriers of a hub (or all) with the cash each holds now and their limit. */
 export async function couriersWithCash(q: Q, hubId?: string | null) {
-  const list = await q.select({ id: users.id, name: users.name, phone: users.phone, hubId: users.hubId }).from(users).where(and(eq(users.role, "courier"), eq(users.active, true), hubId ? eq(users.hubId, hubId) : undefined)).orderBy(asc(users.name));
-  return Promise.all(list.map(async (c) => ({ ...c, cash: await courierCash(q, c.id) })));
+  const { cashLimit } = await getPayRates(q);
+  const list = await q.select({ id: users.id, name: users.name, phone: users.phone, hubId: users.hubId, ownLimit: users.cashLimit }).from(users).where(and(eq(users.role, "courier"), eq(users.active, true), hubId ? eq(users.hubId, hubId) : undefined)).orderBy(asc(users.name));
+  return Promise.all(list.map(async (c) => ({ ...c, cash: await courierCash(q, c.id), limit: c.ownLimit ?? cashLimit })));
+}
+
+/** The most cash this courier may hold (0: no limit). */
+export async function cashLimitOf(q: Q, courierId: string) {
+  const [u] = await q.select({ own: users.cashLimit }).from(users).where(eq(users.id, courierId));
+  return u?.own ?? (await getPayRates(q)).cashLimit;
+}
+
+/** A courier's own limit, or null to follow the company's. */
+export async function setCourierCashLimit(q: Q, courierId: string, limit: number | null) {
+  if (limit != null && (!Number.isInteger(limit) || limit < 0)) throw new DomainError("The limit is a whole number of dinars, 0 or more");
+  const out = await q.update(users).set({ cashLimit: limit }).where(and(eq(users.id, courierId), eq(users.role, "courier"))).returning({ id: users.id });
+  if (!out.length) throw new DomainError("Courier not found");
+}
+
+/**
+ * Before a courier takes parcels out with cash to collect: refused when they already hold their
+ * limit. Cash on the road is a risk for them and for the company.
+ */
+export async function checkCashLimit(q: Q, courierId: string) {
+  const limit = await cashLimitOf(q, courierId);
+  if (!limit) return;
+  const cash = await courierCash(q, courierId);
+  if (cash >= limit) {
+    const [u] = await q.select({ name: users.name }).from(users).where(eq(users.id, courierId));
+    throw new DomainError(`${u?.name ?? "This courier"} holds ${fmt(cash)} DZD, the limit is ${fmt(limit)} DZD. Receive their cash before giving them more deliveries.`);
+  }
+}
+
+/** For the courier app: this month's pay so far, cash held, and the last months. */
+export async function courierEarnings(q: Q, courierId: string, month: string) {
+  const [row] = await paySheet(q, month, courierId);
+  const rates = await getPayRates(q);
+  const runs = await q.select().from(courierPayRuns).where(eq(courierPayRuns.courierId, courierId)).orderBy(desc(courierPayRuns.month)).limit(6);
+  return {
+    month,
+    sheet: row ?? { deliveries: 0, pickups: 0, failed: 0, far: { highlands: 0, south: 0 }, success: null, base: 0, zoneExtra: 0, bonus: 0, deductions: 0, total: 0, paid: false, paidAt: null },
+    rates: { perDelivery: rates.perDelivery, perPickup: rates.perPickup, bonus: rates.bonus, bonusThreshold: rates.bonusThreshold, extraHighlands: rates.extraHighlands, extraSouth: rates.extraSouth },
+    cash: await courierCash(q, courierId),
+    cashLimit: await cashLimitOf(q, courierId),
+    history: runs.map((r) => ({ month: r.month, deliveries: r.deliveries, pickups: r.pickups, total: r.total, paidAt: r.createdAt })),
+  };
 }
 
 // ---------- courier pay ----------
@@ -276,22 +331,24 @@ export const monthBounds = (month: string) => {
 };
 
 /** The month's pay for each courier: per delivery and pickup, a bonus above the success threshold, less unsettled shortfalls marked for deduction. */
-export async function paySheet(q: Q, month: string) {
+export async function paySheet(q: Q, month: string, courierId?: string) {
   const { from, to } = monthBounds(month);
   const rates = await getPayRates(q);
   const counts = await q
-    .select({ actor: parcelEvents.actorId, status: parcelEvents.status, n: sql<number>`count(*)::int` })
+    .select({ actor: parcelEvents.actorId, status: parcelEvents.status, zone: wilayas.zone, n: sql<number>`count(*)::int` })
     .from(parcelEvents)
-    .where(and(gte(parcelEvents.createdAt, from), lt(parcelEvents.createdAt, to), inArray(parcelEvents.status, ["delivered", "picked_up", "attempt_failed"])))
-    .groupBy(parcelEvents.actorId, parcelEvents.status);
-  const couriers = await q.select({ id: users.id, name: users.name, hub: hubs.name }).from(users).leftJoin(hubs, eq(users.hubId, hubs.id)).where(eq(users.role, "courier")).orderBy(asc(users.name));
+    .innerJoin(parcels, eq(parcelEvents.parcelId, parcels.id))
+    .innerJoin(wilayas, eq(parcels.destWilayaId, wilayas.id))
+    .where(and(gte(parcelEvents.createdAt, from), lt(parcelEvents.createdAt, to), inArray(parcelEvents.status, ["delivered", "picked_up", "attempt_failed"]), courierId ? eq(parcelEvents.actorId, courierId) : undefined))
+    .groupBy(parcelEvents.actorId, parcelEvents.status, wilayas.zone);
+  const couriers = await q.select({ id: users.id, name: users.name, hub: hubs.name }).from(users).leftJoin(hubs, eq(users.hubId, hubs.id)).where(and(eq(users.role, "courier"), courierId ? eq(users.id, courierId) : undefined)).orderBy(asc(users.name));
   const deductions = await q
     .select({ courierId: cashHandovers.courierId, amount: sql<number>`sum(${cashHandovers.difference})::int` })
     .from(cashHandovers)
     .where(eq(cashHandovers.resolution, "deducted"))
     .groupBy(cashHandovers.courierId);
   const runs = await q.select().from(courierPayRuns).where(eq(courierPayRuns.month, month));
-  const get = (id: string, s: string) => counts.find((c) => c.actor === id && c.status === s)?.n ?? 0;
+  const get = (id: string, s: string, zone?: number) => counts.filter((c) => c.actor === id && c.status === s && (zone == null || c.zone === zone)).reduce((a, c) => a + c.n, 0);
   return couriers
     .map((c) => {
       const deliveries = get(c.id, "delivered");
@@ -299,10 +356,28 @@ export async function paySheet(q: Q, month: string) {
       const failed = get(c.id, "attempt_failed");
       const success = deliveries + failed > 0 ? Math.round((deliveries / (deliveries + failed)) * 100) : null;
       const base = deliveries * rates.perDelivery + pickups * rates.perPickup;
+      const far = { highlands: get(c.id, "delivered", 2), south: get(c.id, "delivered", 3) };
+      const zoneExtra = far.highlands * rates.extraHighlands + far.south * rates.extraSouth;
       const bonus = success != null && success >= rates.bonusThreshold && deliveries > 0 ? rates.bonus : 0;
       const deduct = deductions.find((d) => d.courierId === c.id)?.amount ?? 0;
       const run = runs.find((r) => r.courierId === c.id);
-      return { courierId: c.id, name: c.name, hub: c.hub, deliveries, pickups, failed, success, base, bonus, deductions: run ? run.deductions : deduct, total: run ? run.total : Math.max(0, base + bonus - deduct), paid: !!run };
+      return {
+        courierId: c.id,
+        name: c.name,
+        hub: c.hub,
+        deliveries,
+        pickups,
+        failed,
+        far,
+        success,
+        base,
+        zoneExtra: run ? run.zoneExtra : zoneExtra,
+        bonus,
+        deductions: run ? run.deductions : deduct,
+        total: run ? run.total : Math.max(0, base + zoneExtra + bonus - deduct),
+        paid: !!run,
+        paidAt: run?.createdAt ?? null,
+      };
     })
     .filter((r) => r.deliveries + r.pickups + r.failed > 0 || r.paid);
 }
@@ -314,7 +389,7 @@ export async function recordPay(db: Q, month: string, courierId: string, actor: 
     const [row] = (await paySheet(tx, month)).filter((r) => r.courierId === courierId);
     if (!row) throw new DomainError("Nothing to pay this courier for that month");
     if (row.paid) throw new DomainError("Pay for this month is already recorded");
-    const gross = row.base + row.bonus;
+    const gross = row.base + row.zoneExtra + row.bonus;
     const deduct = row.deductions;
     if (deduct > gross) throw new DomainError(`Shortfalls to deduct (${fmt(deduct)} DZD) are more than this month's pay. Write off or have part repaid first.`);
     await post(tx, {
@@ -329,7 +404,7 @@ export async function recordPay(db: Q, month: string, courierId: string, actor: 
       ],
     });
     await tx.update(cashHandovers).set({ resolution: "settled_by_pay" }).where(and(eq(cashHandovers.courierId, courierId), eq(cashHandovers.resolution, "deducted")));
-    const [run] = await tx.insert(courierPayRuns).values({ month, courierId, deliveries: row.deliveries, pickups: row.pickups, bonus: row.bonus, deductions: deduct, total: gross - deduct, paidBy: actor.userId }).returning();
+    const [run] = await tx.insert(courierPayRuns).values({ month, courierId, deliveries: row.deliveries, pickups: row.pickups, bonus: row.bonus, zoneExtra: row.zoneExtra, deductions: deduct, total: gross - deduct, paidBy: actor.userId }).returning();
     return run;
   });
 }

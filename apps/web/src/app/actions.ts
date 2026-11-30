@@ -40,6 +40,7 @@ import { SortingError, createZone, deleteZone, suggestZones, zoneFor } from "@/s
 import { DeskError, createDesk, setDeskActive, setDeskSettings } from "@/server/services/desks";
 import { answerConfirmation, setConfirmOrders, setHistorySettings } from "@/server/services/returns";
 import { releaseHold, setRiskPolicy } from "@/server/services/risk";
+import { setCourierCashLimit } from "@/server/services/money";
 import { PaymentError, demoPayments, markPaid, markRefunded, markUnpaid, recordSettlement, startParcelPayment, startWalletPayment } from "@/server/services/payments";
 import { readAddress, type ReadAddress } from "@/server/services/address";
 import { PARCEL_KINDS, dispatch, queueSms, renderResetSms, setSmsSettings } from "@/server/services/sms";
@@ -954,7 +955,7 @@ export async function payRatesAction(_: FormState, fd: FormData): Promise<FormSt
   const s = await requireStaff("finance");
   return guard(async (t) => {
     const n = (k: string) => Number(str(fd, k));
-    const v = { perDelivery: n("perDelivery"), perPickup: n("perPickup"), bonusThreshold: n("bonusThreshold"), bonus: n("bonus") };
+    const v = { perDelivery: n("perDelivery"), perPickup: n("perPickup"), bonusThreshold: n("bonusThreshold"), bonus: n("bonus"), extraHighlands: n("extraHighlands"), extraSouth: n("extraSouth"), cashLimit: n("cashLimit") };
     await setPayRates(await getDb(), v);
     await log(s, "settings.courier_pay", "settings", "courierPay", v);
     refresh();
@@ -1225,5 +1226,17 @@ export async function cardSettlementAction(_: FormState, fd: FormData): Promise<
     await log(s, "payment.settlement", "ledger", v.reference, v);
     refresh();
     return { ok: t("Payout recorded.") };
+  });
+}
+
+export async function cashLimitAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("finance");
+  return guard(async (t) => {
+    const raw = str(fd, "limit").replace(/\s/g, "");
+    const limit = raw === "" ? null : Number(raw);
+    await setCourierCashLimit(await getDb(), str(fd, "courierId"), limit);
+    await log(s, "courier.cash_limit", "user", str(fd, "courierId"), { limit });
+    refresh();
+    return { ok: t("Saved.") };
   });
 }

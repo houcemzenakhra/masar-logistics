@@ -7,8 +7,11 @@ import '../../core/models.dart';
 import '../../core/outbox.dart';
 
 class CourierTasks {
-  const CourierTasks({required this.cash, required this.proofRequired, required this.pickups, required this.deliveries, this.returns = const []});
+  const CourierTasks({required this.cash, this.cashLimit = 0, required this.proofRequired, required this.pickups, required this.deliveries, this.returns = const []});
   final int cash;
+
+  /// Most cash to hold before getting no new cash deliveries; 0 means no limit.
+  final int cashLimit;
   final bool proofRequired;
   final List<Parcel> pickups;
   final List<Parcel> deliveries;
@@ -24,6 +27,7 @@ final courierTasksProvider = FutureProvider<CourierTasks>((ref) async {
   List<Parcel> list(String k) => ((res[k] as List?) ?? const []).map((e) => Parcel.fromJson(e as Map<String, dynamic>)).toList();
   return CourierTasks(
     cash: (res['cashToHandOver'] as num).toInt(),
+    cashLimit: (res['cashLimit'] as num?)?.toInt() ?? 0,
     proofRequired: res['proofRequired'] == true,
     pickups: list('pickups'),
     deliveries: list('deliveries'),

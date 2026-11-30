@@ -78,6 +78,13 @@
       "when": 1795927154420,
       "tag": "0010_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796004162382,
+      "tag": "0011_courier_pay",
+      "breakpoints": true
     }
   ]
 }

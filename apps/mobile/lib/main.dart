@@ -14,6 +14,7 @@ import 'features/auth/auth_controller.dart';
 import 'features/auth/login_screen.dart';
 import 'features/courier/courier_home.dart';
 import 'features/courier/courier_providers.dart';
+import 'features/courier/earnings_screen.dart';
 import 'features/courier/stop_screen.dart';
 import 'features/hub/cash_screen.dart';
 import 'features/hub/desk_screen.dart';
@@ -62,6 +63,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/', builder: (_, __) => const _Home()),
       GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
       GoRoute(path: '/inbox', builder: (_, __) => const InboxScreen()),
+      GoRoute(path: '/earnings', builder: (_, __) => const EarningsScreen()),
       GoRoute(
         path: '/parcel/:id',
         builder: (_, s) {

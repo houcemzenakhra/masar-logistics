@@ -84,6 +84,8 @@ export const users = pgTable("users", {
   /** Raised when the password changes or the account is deactivated; older sessions stop working. */
   sessionVersion: integer("session_version").notNull().default(0),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  /** Couriers: most cash they may hold before handing it in; null means the company's limit. */
+  cashLimit: integer("cash_limit"),
   /** Language of notifications sent to this person: set by the app they sign in with. */
   lang: text("lang", { enum: ["en", "fr", "ar"] }).notNull().default("fr"),
   createdAt: createdAt(),
@@ -452,6 +454,8 @@ export const courierPayRuns = pgTable(
     pickups: integer("pickups").notNull(),
     bonus: integer("bonus").notNull(),
     deductions: integer("deductions").notNull(),
+    /** Extra for deliveries to the highlands and the south. */
+    zoneExtra: integer("zone_extra").notNull().default(0),
     total: integer("total").notNull(),
     paidBy: text("paid_by").references(() => users.id),
     createdAt: createdAt(),

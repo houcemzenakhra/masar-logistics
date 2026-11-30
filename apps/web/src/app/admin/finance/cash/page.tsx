@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { receiveCashAction, resolveShortfallAction } from "@/app/actions";
+import { cashLimitAction, receiveCashAction, resolveShortfallAction } from "@/app/actions";
 import { FinanceNav } from "@/components/finance-nav";
 import { ActionForm, Submit } from "@/components/forms";
 import { Badge, Card, CardHeader, Input, Money, Mono, PageHeader, Table, Td } from "@/components/ui";
@@ -32,7 +32,17 @@ export default async function Cash() {
                 <span className="font-medium">{c.name}</span>
                 <span className="ltr block text-[13px] text-muted">{c.phone}</span>
               </Td>
-              <Td><Money value={c.cash} /></Td>
+              <Td>
+                <Money value={c.cash} />
+                {c.limit > 0 && (
+                  <span className="mt-1 block">
+                    <span className="block h-1.5 w-28 overflow-hidden rounded-full bg-paper ring-1 ring-inset ring-line" aria-hidden>
+                      <span className={`block h-full rounded-full ${c.cash >= c.limit ? "bg-danger" : c.cash >= c.limit * 0.8 ? "bg-warn" : "bg-success"}`} style={{ width: `${Math.min(100, Math.round((c.cash / c.limit) * 100))}%` }} />
+                    </span>
+                    {c.cash >= c.limit ? <Badge tone="danger">{t("Over the limit: no new deliveries")}</Badge> : <span className="text-[12px] text-muted">{t("Limit {x} DZD", { x: new Intl.NumberFormat("en-US").format(c.limit) })}</span>}
+                  </span>
+                )}
+              </Td>
               <Td colSpan={2}>
                 <ActionForm action={receiveCashAction} className="flex flex-wrap items-center gap-2">
                   <input type="hidden" name="courierId" value={c.id} />
@@ -45,6 +55,26 @@ export default async function Cash() {
           ))}
         </Table>
       </Card>
+      {s.role === "admin" && (
+        <Card className="mt-5">
+          <CardHeader title={t("Cash limits")} hint={t("Most cash each courier may carry. Over it, they get no new cash deliveries until they hand it in. Empty: the company's limit, set under Courier pay.")} />
+          <Table head={["Courier", "Holds", "Limit", ""]} empty={couriers.length === 0}>
+            {couriers.map((c) => (
+              <tr key={c.id}>
+                <Td className="font-medium">{c.name}</Td>
+                <Td><Money value={c.cash} /></Td>
+                <Td colSpan={2}>
+                  <ActionForm action={cashLimitAction} className="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="courierId" value={c.id} />
+                    <Input name="limit" inputMode="numeric" defaultValue={c.ownLimit ?? ""} placeholder={String(c.limit)} aria-label={t("Limit (DZD)")} className="!w-32 tnum" />
+                    <Submit size="sm" variant="ghost">{t("Save")}</Submit>
+                  </ActionForm>
+                </Td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
       {open.length > 0 && (
         <Card className="mt-5">
           <CardHeader title={t("Shortfalls to settle")} hint={t("Money a courier did not hand in. It stays on their account until it is repaid, written off or taken from their pay.")} />
