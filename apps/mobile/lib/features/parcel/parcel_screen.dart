@@ -85,7 +85,7 @@ class ParcelScreen extends ConsumerWidget {
                   label: Text(tr('Send a card payment link')),
                   onPressed: () async {
                     final r = await runAction(context, () => ref.read(apiProvider).post('/parcels/${p.id}/payment-link', {}));
-                    final url = r is Map ? r['url'] as String? : null;
+                    final url = r?['url'] as String?;
                     if (url == null) return;
                     await launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(url)}'), mode: LaunchMode.externalApplication);
                   },
