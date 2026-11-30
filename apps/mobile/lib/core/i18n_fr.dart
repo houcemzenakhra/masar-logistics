@@ -515,4 +515,6 @@ const fr = <String, String>{
   "Sent anyway. It will be picked up with the next round.": "Envoyée quand même. Elle sera ramassée à la prochaine tournée.",
   "Wilaya found. Choose the commune below.": "Wilaya trouvée. Choisissez la commune ci-dessous.",
   "e.g. cité 500 logts Bab Ezzouar près de la mosquée": "ex. cité 500 logts Bab Ezzouar près de la mosquée",
+  "Paid by card: {x} DZD. Nothing to pay at the door.": "Payé par carte : {x} DA. Rien à payer à la livraison.",
+  "Send a card payment link": "Envoyer un lien de paiement par carte",
 };

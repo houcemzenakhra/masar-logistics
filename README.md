@@ -77,6 +77,8 @@ with `ADMIN_EMAIL` and `ADMIN_PASSWORD` instead, and leave out the demo settings
 | `FCM_SERVICE_ACCOUNT` | optional | Firebase service account JSON, to push notifications to phones |
 | `OSRM_URL` | optional | An OSRM routing server with the Algeria map. Without it, routes and expected times use straight-line estimates |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE` | optional | WhatsApp Cloud API, with an approved template (default `masar_update`, body "Masar: {{1}}") in French and Arabic |
+| `CHARGILY_SECRET_KEY` | optional | Chargily Pay secret key (`test_sk_…` or `live_sk_…`) for CIB and Edahabia card payments. Set the webhook in the Chargily dashboard to `/api/payments/chargily` |
+| `PAYMENTS_DEMO` | test sites only | `1` turns on a demo checkout where no money moves, when there is no Chargily key. Never on a real site |
 | `AI_GATEWAY_API_KEY`, `AI_ADDRESS_MODEL` | optional | Vercel AI Gateway, for the address reader (default model `anthropic/claude-haiku-5.5`). On Vercel the project's OIDC token is used without a key. Without either, addresses are read by matching place names only |
 
 ### Checks
@@ -118,6 +120,18 @@ A double-entry ledger (`src/server/services/ledger.ts`). Every transaction's lin
 | Returned | Merchant (return fee) | Returns revenue |
 
 Balances are always computed from the lines, never stored.
+
+### Card payments
+
+Recipients can pay for a parcel by CIB or Edahabia card before delivery, from the tracking page
+(after confirming the last four digits of their phone) or from a link the merchant sends them;
+merchants can add money to their balance (`src/server/services/payments.ts`). The checkout is
+Chargily Pay's; the customer pays its fee. Money is booked only when Chargily says the checkout
+is paid, by its signed webhook (checked again with Chargily) or when the customer comes back:
+the card money goes to a clearing account and the merchant is owed the amount, exactly as with
+cash, and the parcel has nothing left to collect. A prepaid parcel that comes back, or a payment
+that arrives after delivery, is listed under Finance → Card payments as a refund to make. Finance
+also records Chargily's payouts to the bank, with their fee.
 
 ### Delivery risk
 

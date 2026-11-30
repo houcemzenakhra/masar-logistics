@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { requireRole } from "@/lib/session";
 import { getDb } from "@/server/db";
 import { getRiskPolicy } from "@/server/services/risk";
+import { paymentsOn } from "@/server/services/payments";
 import { listClaims } from "@/server/services/claims";
 import { listProofs } from "@/server/services/delivery";
 import { getParcel } from "@/server/services/parcels";
@@ -27,7 +28,7 @@ export default async function MerchantParcel({ params }: { params: Promise<{ id:
   return (
     <>
       <Link href="/merchant/parcels" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} className="rtl:-scale-x-100" /> {t("Orders")}</Link>
-      <ParcelDetail p={p} session={s} door={{ proofs, requests, claims }} returns={{ history, ...linked }} riskPolicy={await getRiskPolicy(db)} />
+      <ParcelDetail p={p} session={s} door={{ proofs, requests, claims }} returns={{ history, ...linked }} riskPolicy={await getRiskPolicy(db)} cardPayments={paymentsOn()} />
     </>
   );
 }

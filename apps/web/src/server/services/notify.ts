@@ -50,6 +50,16 @@ const TEXTS = {
     fr: ["Commande confirmée", "{name} a confirmé {tracking}. Le colis peut être ramassé."],
     ar: ["تم تأكيد الطلب", "أكّد {name} الطلب {tracking}. يمكن استلامه الآن."],
   },
+  paid_online: {
+    en: ["Paid by card", "{name} paid {amount} DZD by card for {tracking}. Nothing to collect at the door."],
+    fr: ["Payé par carte", "{name} a payé {amount} DA par carte pour {tracking}. Rien à encaisser à la livraison."],
+    ar: ["دُفع بالبطاقة", "دفع {name} مبلغ {amount} دج بالبطاقة مقابل {tracking}. لا شيء للتحصيل عند التسليم."],
+  },
+  refund_due: {
+    en: ["Card refund to make", "{tracking} was paid by card ({amount} DZD) but did not reach the recipient. Refund them, then mark it refunded."],
+    fr: ["Remboursement carte à faire", "{tracking} a été payé par carte ({amount} DA) mais n'a pas été livré. Remboursez le client, puis marquez-le remboursé."],
+    ar: ["استرداد بالبطاقة مطلوب", "دُفع {tracking} بالبطاقة ({amount} دج) لكنه لم يُسلّم. أعد المبلغ للزبون ثم سجّله كمسترد."],
+  },
   held: {
     en: ["Order on hold", "{tracking} for {name} has a high risk of return (score {score}). It waits until you send it anyway or cancel it."],
     fr: ["Commande en attente", "{tracking} pour {name} a un risque élevé de retour (score {score}). Elle attend que vous l'envoyiez quand même ou l'annuliez."],

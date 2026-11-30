@@ -1,3 +1,4 @@
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -76,6 +77,27 @@ class ParcelScreen extends ConsumerWidget {
                     ),
                   ]),
                 ),
+              ],
+              if (merchant && p.codAmount >= 100 && p.prepaidAmount == 0 && p.kind == 'delivery' && const ['created', 'pickup_assigned', 'picked_up', 'at_origin_hub', 'in_transit', 'at_destination_hub', 'out_for_delivery', 'attempt_failed', 'ready_for_pickup'].contains(p.status)) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.credit_card),
+                  label: Text(tr('Send a card payment link')),
+                  onPressed: () async {
+                    final r = await runAction(context, () => ref.read(apiProvider).post('/parcels/${p.id}/payment-link', {}));
+                    final url = r is Map ? r['url'] as String? : null;
+                    if (url == null) return;
+                    await launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(url)}'), mode: LaunchMode.externalApplication);
+                  },
+                ),
+              ],
+              if (p.prepaidAmount > 0) ...[
+                const SizedBox(height: 12),
+                CardBox(child: Row(children: [
+                  const Icon(Icons.check_circle, color: MasarColors.ok),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(tr('Paid by card: {x} DZD. Nothing to pay at the door.', {'x': p.prepaidAmount}))),
+                ])),
               ],
               if (p.awaitingConfirmation && (merchant || user.role == 'admin')) ...[
                 const SizedBox(height: 12),

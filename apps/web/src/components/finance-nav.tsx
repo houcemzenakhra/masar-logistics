@@ -6,6 +6,7 @@ const TABS = [
   ["/admin/finance/payouts", "Payouts"],
   ["/admin/finance/cash", "Cash checks"],
   ["/admin/finance/pay", "Courier pay"],
+  ["/admin/finance/cards", "Card payments"],
 ] as const;
 
 export function FinanceNav({ here }: { here: (typeof TABS)[number][0] }) {

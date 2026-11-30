@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { cancelPayoutAction, payoutDetailsAction, requestPayoutAction } from "@/app/actions";
+import { cancelPayoutAction, payoutDetailsAction, requestPayoutAction, walletPayAction } from "@/app/actions";
 import { ActionForm, Submit } from "@/components/forms";
 import { KindBadge, memo } from "@/components/ledger-kind";
 import { PayoutTable } from "@/components/payouts";
-import { Card, CardHeader, Field, Input, PageHeader, Select, Stat, Table, Td } from "@/components/ui";
+import { Badge, Card, CardHeader, Field, Input, Mono, PageHeader, Select, Stat, Table, Td } from "@/components/ui";
 import { dateTime, money } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { requireRole } from "@/lib/session";
@@ -12,10 +12,19 @@ import { acct, merchantOwed, recentTxns } from "@/server/services/ledger";
 import { MIN_PAYOUT, listPayoutRequests, payoutAvailable, statementMonths } from "@/server/services/money";
 import { merchants } from "@/server/schema";
 import { eq } from "drizzle-orm";
+import { MAX_PAYMENT, MIN_PAYMENT, listPayments, paymentsOn, syncPayment } from "@/server/services/payments";
 
-export default async function Wallet() {
+const PAY_STATUS = { pending: ["Waiting", "neutral"], paid: ["Paid", "success"], failed: ["Failed", "danger"], canceled: ["Cancelled", "neutral"], refund_due: ["Refund due", "warn"], refunded: ["Refunded", "neutral"] } as const;
+
+export default async function Wallet({ searchParams }: { searchParams: Promise<{ payment?: string }> }) {
   const s = await requireRole("merchant");
   const db = await getDb();
+  const back = (await searchParams).payment;
+  if (back) {
+    // Back from the card payment page: ask the provider about this merchant's open top-ups.
+    for (const r of await listPayments(db, { merchantId: s.merchantId!, status: ["pending"], limit: 5 })) if (r.p.kind === "wallet") await syncPayment(db, r.p.id).catch(() => null);
+  }
+  const cards = await listPayments(db, { merchantId: s.merchantId!, limit: 20 });
   const [owed, lines, avail, requests, months, [m]] = await Promise.all([
     merchantOwed(db, s.merchantId!),
     recentTxns(db, { account: acct.merchant(s.merchantId!), limit: 100 }),
@@ -35,7 +44,21 @@ export default async function Wallet() {
         <Stat label={t("Earned from deliveries")} value={money(earned)} unit={t("DZD")} hint={t("In the entries below")} />
         <Stat label={t("Paid out")} value={money(paid)} unit={t("DZD")} hint={t("In the entries below")} />
       </div>
+      {back && (
+        <p role="status" className={`mt-5 rounded-2xl px-4 py-3 text-sm font-medium ring-1 ring-inset ${cards[0]?.p.status === "paid" ? "bg-success/10 text-success ring-success/20" : back === "failed" ? "bg-danger-soft text-danger ring-danger/20" : "bg-paper text-ink-2 ring-line"}`}>
+          {cards[0]?.p.status === "paid" ? t("Payment received. Your balance is updated.") : back === "failed" ? t("The payment did not go through. No money was taken.") : t("We are waiting for the bank to confirm your payment. Refresh this page in a minute.")}
+        </p>
+      )}
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        {paymentsOn() && (
+          <Card>
+            <CardHeader title={t("Add money by card")} hint={owed < 0 ? t("You owe {x} DZD in fees. Pay it by CIB or Edahabia card.", { x: money(-owed) }) : t("With a CIB or Edahabia card, to cover fees ahead of time.")} />
+            <ActionForm action={walletPayAction} className="flex flex-wrap items-end gap-3 p-5">
+              <Field label={t("Amount (DZD)")}><Input name="amount" type="number" min={MIN_PAYMENT} max={MAX_PAYMENT} required defaultValue={owed < 0 ? Math.max(MIN_PAYMENT, -owed) : undefined} className="!w-44" /></Field>
+              <Submit>{t("Pay by card")}</Submit>
+            </ActionForm>
+          </Card>
+        )}
         <Card>
           <CardHeader title={t("Get paid")} hint={t("{x} DZD can be requested now.", { x: money(avail.available) })} />
           {m.payoutMethod ? (
@@ -68,6 +91,21 @@ export default async function Wallet() {
           </ActionForm>
         </Card>
       </div>
+      {cards.length > 0 && (
+        <Card className="mt-5">
+          <CardHeader title={t("Card payments")} hint={t("Parcels your customers paid by card, and money you added.")} />
+          <Table head={[t("Date"), t("For"), t("Amount"), t("Status")]}>
+            {cards.map(({ p, tracking }) => (
+              <tr key={p.id} className="border-b border-line last:border-0">
+                <Td className="whitespace-nowrap text-ink-2">{dateTime(p.paidAt ?? p.createdAt)}</Td>
+                <Td>{tracking ? <Link href={`/merchant/parcels/${p.parcelId}`}><Mono>{tracking}</Mono></Link> : t("Your balance")}</Td>
+                <Td className="tnum">{money(p.amount)} {t("DZD")}</Td>
+                <Td><Badge tone={PAY_STATUS[p.status][1]}>{t(PAY_STATUS[p.status][0])}</Badge></Td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
       {requests.length > 0 && (
         <Card className="mt-5">
           <CardHeader title={t("Payout requests")} />

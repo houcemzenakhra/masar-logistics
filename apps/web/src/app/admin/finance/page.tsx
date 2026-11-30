@@ -29,6 +29,9 @@ export default async function Finance() {
     "expense:courier_pay": t("Courier pay"),
     "expense:cash_write_off": t("Cash written off"),
     "suspense:cash_over": t("Unexplained extra cash"),
+    "company:bank": t("Company bank account"),
+    "company:card_clearing": t("Card payments to be paid out"),
+    "expense:card_fees": t("Card payment fees"),
   };
   for (const c of cList) names[`courier:${c.id}`] = `${t("Courier")} · ${c.name}`;
   for (const m of mList) names[`merchant:${m.id}`] = `${t("Merchant")} · ${m.name}`;

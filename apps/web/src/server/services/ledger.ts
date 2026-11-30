@@ -6,6 +6,10 @@ export const acct = {
   courier: (id: string) => `courier:${id}`,
   merchant: (id: string) => `merchant:${id}`,
   companyCash: "company:cash",
+  companyBank: "company:bank",
+  /** Card payments the provider has taken but not yet paid out to the company. */
+  cardClearing: "company:card_clearing",
+  expenseCardFees: "expense:card_fees",
   revenueDelivery: "revenue:delivery",
   revenueReturns: "revenue:returns",
 };

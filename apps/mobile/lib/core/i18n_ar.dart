@@ -515,4 +515,6 @@ const ar = <String, String>{
   "Sent anyway. It will be picked up with the next round.": "أُرسل رغم ذلك. سيُستلم في الجولة القادمة.",
   "Wilaya found. Choose the commune below.": "تم العثور على الولاية. اختر البلدية أدناه.",
   "e.g. cité 500 logts Bab Ezzouar près de la mosquée": "مثال: حي 500 مسكن باب الزوار قرب المسجد",
+  "Paid by card: {x} DZD. Nothing to pay at the door.": "مدفوع بالبطاقة: {x} دج. لا شيء للدفع عند التسليم.",
+  "Send a card payment link": "إرسال رابط دفع بالبطاقة",
 };

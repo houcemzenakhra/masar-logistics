@@ -91,6 +91,7 @@ class Parcel {
     this.riskScore,
     this.riskReasons = const [],
     this.riskHold = false,
+    this.prepaidAmount = 0,
     this.collectedAmount,
     this.kind = 'delivery',
     this.daysWaiting,
@@ -152,6 +153,9 @@ class Parcel {
 
   /// Held for a high risk: not picked up until the merchant sends it anyway.
   final bool riskHold;
+
+  /// Paid by card before delivery; [codAmount] is then 0.
+  final int prepaidAmount;
   final int? collectedAmount;
 
   /// delivery | return_leg (goods coming back to the merchant).
@@ -216,6 +220,7 @@ class Parcel {
         riskScore: (j['riskScore'] as num?)?.toInt(),
         riskReasons: [for (final r in (j['riskReasons'] as List?) ?? const []) ((r as Map)['code'] as String, (r['n'] as num?)?.toInt())],
         riskHold: j['riskHold'] == true,
+        prepaidAmount: (j['prepaidAmount'] as num?)?.toInt() ?? 0,
         collectedAmount: (j['collectedAmount'] as num?)?.toInt(),
         kind: (j['kind'] as String?) ?? 'delivery',
         daysWaiting: (j['daysWaiting'] as num?)?.toInt(),

@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/forms";
 import { LOCALES, LOCALE_COOKIE, type Locale } from "@/i18n/config";
-import { getT, locale } from "@/lib/i18n";
+import { getT, initLocale, locale } from "@/lib/i18n";
 import { kickSms } from "@/lib/kick";
 import { baseUrl, clientIp, requireRole, requireSignedIn, requireStaff } from "@/lib/session";
 import { STAFF_ROLES } from "@/lib/staff";
@@ -18,7 +18,7 @@ import { COOKIE_OPTS, HOME, SESSION_COOKIE, TWO_STEP_COOKIE, login, sessionFor, 
 import { getDb } from "@/server/db";
 import { STATUSES, type Status } from "@/server/domain/state";
 import { maskPhone, normalizeMobile } from "@/server/phone";
-import { rateTiers, users } from "@/server/schema";
+import { payments, rateTiers, users } from "@/server/schema";
 import { assign, autoAssign, createStaff, setStaffRole, setUserActive } from "@/server/services/dispatch";
 import { handover, payout } from "@/server/services/ledger";
 import { checkBagParcel, finishBagCheck, addBagsToManifest, addToBag, createBag, createManifest, departManifest, receiveBag, removeBagFromManifest, removeFromBag, sealBag } from "@/server/services/linehaul";
@@ -40,6 +40,7 @@ import { SortingError, createZone, deleteZone, suggestZones, zoneFor } from "@/s
 import { DeskError, createDesk, setDeskActive, setDeskSettings } from "@/server/services/desks";
 import { answerConfirmation, setConfirmOrders, setHistorySettings } from "@/server/services/returns";
 import { releaseHold, setRiskPolicy } from "@/server/services/risk";
+import { PaymentError, demoPayments, markPaid, markRefunded, markUnpaid, recordSettlement, startParcelPayment, startWalletPayment } from "@/server/services/payments";
 import { readAddress, type ReadAddress } from "@/server/services/address";
 import { PARCEL_KINDS, dispatch, queueSms, renderResetSms, setSmsSettings } from "@/server/services/sms";
 
@@ -50,7 +51,7 @@ async function guard(fn: (t: Awaited<ReturnType<typeof getT>>) => Promise<FormSt
     return (await fn(t)) ?? {};
   } catch (e) {
     if (e instanceof z.ZodError) return { error: t(e.issues[0].message) };
-    if (e instanceof DomainError || e instanceof DeskError || e instanceof IntegrationError || e instanceof PickupError || e instanceof SortingError || e instanceof SecurityError || e instanceof BrandError) return { error: t(e.message) };
+    if (e instanceof DomainError || e instanceof DeskError || e instanceof IntegrationError || e instanceof PickupError || e instanceof SortingError || e instanceof SecurityError || e instanceof BrandError || e instanceof PaymentError) return { error: t(e.message) };
     if (e instanceof Error && /only holds|is owed|available to pay|positive whole/.test(e.message)) return { error: t(e.message) };
     throw e;
   }
@@ -1154,4 +1155,75 @@ export async function readAddressAction(text: string): Promise<{ ok: true; addre
   const lim = await rateLimit(db, [LIMITS.addressRead(s.userId)]);
   if (!lim.ok) return { ok: false, error: t("Too many addresses read in the last hour. Try again later.") };
   return { ok: true, address: await readAddress(db, clean.slice(0, 300)) };
+}
+
+// ---------- card payments ----------
+
+const payUrls = async () => ({ base: await baseUrl(), locale: (await initLocale()) as "ar" | "en" | "fr" });
+
+/** The recipient pays for their parcel by card instead of cash at the door. */
+export async function recipientPayAction(_: FormState, fd: FormData): Promise<FormState> {
+  let url = "";
+  const res = await guard(async () => {
+    url = (await startParcelPayment(await getDb(), await recipientGuard(fd), await payUrls())).url;
+  });
+  if (url) redirect(url);
+  return res;
+}
+
+export async function walletPayAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireRole("merchant");
+  let url = "";
+  const res = await guard(async () => {
+    url = (await startWalletPayment(await getDb(), s.merchantId!, Number(fd.get("amount")), s, await payUrls())).url;
+  });
+  if (url) redirect(url);
+  return res;
+}
+
+/** A card payment link the merchant sends the customer (WhatsApp, Messenger…). */
+export async function paymentLinkAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("parcels", "merchant");
+  return guard(async (t) => {
+    const db = await getDb();
+    const id = str(fd, "parcelId");
+    const p = await getParcel(db, { id });
+    if (!p || (s.role === "merchant" && p.merchantId !== s.merchantId)) throw new DomainError("Parcel not found");
+    const { url } = await startParcelPayment(db, id, await payUrls());
+    return { ok: t("Send this link to the customer. It works for 30 minutes; make a new one after that."), link: url };
+  });
+}
+
+export async function demoPayAction(_: FormState, fd: FormData): Promise<FormState> {
+  if (!demoPayments()) return {};
+  const db = await getDb();
+  const id = str(fd, "paymentId");
+  const [pay] = await db.select().from(payments).where(eq(payments.id, id));
+  if (!pay?.providerId) return {};
+  if (fd.get("outcome") === "paid") await markPaid(db, pay.providerId, pay.amount);
+  else await markUnpaid(db, pay.providerId, "canceled");
+  const done = fd.get("outcome") === "paid" ? "done" : "failed";
+  const tracking = pay.parcelId ? (await getParcel(db, { id: pay.parcelId }))?.tracking : null;
+  redirect(tracking ? `/track/${tracking}?payment=${done}` : `/merchant/wallet?payment=${done}`);
+}
+
+export async function markRefundedAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("finance");
+  return guard(async (t) => {
+    await markRefunded(await getDb(), str(fd, "paymentId"), s, str(fd, "note"));
+    await log(s, "payment.refunded", "payment", str(fd, "paymentId"));
+    refresh();
+    return { ok: t("Recorded. The amount was taken back from the merchant's balance.") };
+  });
+}
+
+export async function cardSettlementAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("finance");
+  return guard(async (t) => {
+    const v = { received: Number(fd.get("received")), fee: Number(fd.get("fee") || 0), reference: str(fd, "reference") };
+    await recordSettlement(await getDb(), v, s);
+    await log(s, "payment.settlement", "ledger", v.reference, v);
+    refresh();
+    return { ok: t("Payout recorded.") };
+  });
 }

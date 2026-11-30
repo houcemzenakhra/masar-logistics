@@ -1,5 +1,5 @@
-import { CalendarDays, Clock, MapPin, MessageSquareText, PackageSearch, ShieldCheck, Store } from "lucide-react";
-import { recipientConfirmAction, recipientInstructionsAction, recipientRateAction, recipientRescheduleAction, recipientVerifyAction } from "@/app/actions";
+import { CalendarDays, CheckCircle2, Clock, CreditCard, MapPin, MessageSquareText, PackageSearch, ShieldCheck, Store } from "lucide-react";
+import { recipientConfirmAction, recipientInstructionsAction, recipientPayAction, recipientRateAction, recipientRescheduleAction, recipientVerifyAction } from "@/app/actions";
 import { ActionForm, Submit } from "@/components/forms";
 import { StarInput } from "@/components/star-input";
 import { TrackLive } from "@/components/track-live";
@@ -14,14 +14,21 @@ import { ago, dateOnly, etaWindow, money } from "@/lib/format";
 import { initLocale, place, t } from "@/lib/i18n";
 import { getDb } from "@/server/db";
 import { getParcel } from "@/server/services/parcels";
+import { canPrepay, latestParcelPayment, paymentsOn } from "@/server/services/payments";
 
 export const metadata = { title: "Tracking" };
 
-export default async function Track({ params }: { params: Promise<{ tracking: string }> }) {
+export default async function Track({ params, searchParams }: { params: Promise<{ tracking: string }>; searchParams: Promise<{ payment?: string }> }) {
   await initLocale();
   const tracking = decodeURIComponent((await params).tracking);
-  const p = await getParcel(await getDb(), { tracking });
+  const db = await getDb();
+  // Back from the card payment page: ask the provider first, in case its webhook is late.
+  const back = (await searchParams).payment;
+  const first = await getParcel(db, { tracking });
+  const payment = first && back ? await latestParcelPayment(db, first.id) : null;
+  const p = payment?.status === "paid" ? await getParcel(db, { tracking }) : first;
   const unlocked = p ? (await recipientParcelId(p.tracking)) === p.id : false;
+  const payable = !!p && paymentsOn() && canPrepay(p);
   return (
     <>
       <SiteNav />
@@ -86,7 +93,15 @@ export default async function Track({ params }: { params: Promise<{ tracking: st
               )}
             </Card>
             {p.status === "out_for_delivery" && <TrackLive tracking={p.tracking} dest={p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null} />}
-            <Manage p={p} unlocked={unlocked} />
+            {back && <PaymentResult status={payment?.status ?? (back === "failed" ? "failed" : "pending")} />}
+            {p.prepaidAmount > 0 && !back && (
+              <Card className="flex items-center gap-3 p-5 text-sm sm:p-6">
+                <CheckCircle2 className="shrink-0 text-success" size={20} aria-hidden />
+                {t("Paid by card: {x} DZD. Nothing to pay at the door.", { x: money(p.prepaidAmount) })}
+              </Card>
+            )}
+            {payable && unlocked && p.confirmation !== "pending" && <PayCard p={p} />}
+            <Manage p={p} unlocked={unlocked} payable={payable} />
             <Card className="p-5 sm:p-6">
               <h2 className="mb-5 text-[15px] font-semibold">{t("History")}</h2>
               {/* Recipients see where the parcel was, not who handled it or internal notes. */}
@@ -103,7 +118,37 @@ export default async function Track({ params }: { params: Promise<{ tracking: st
 type P = NonNullable<Awaited<ReturnType<typeof getParcel>>>;
 
 /** Recipient self-service: unlocked with the last four digits of the phone number on the parcel. */
-function Manage({ p, unlocked }: { p: P; unlocked: boolean }) {
+/** Paying by card (CIB, Edahabia) instead of cash at the door. */
+function PayCard({ p }: { p: P }) {
+  return (
+    <Card className="p-5 sm:p-6">
+      <h2 className="flex items-center gap-2 text-[15px] font-semibold"><CreditCard size={17} className="text-accent" />{t("Pay now by card")}</h2>
+      <p className="mt-1 text-sm text-ink-2">{t("Pay {x} DZD with your CIB or Edahabia card and have nothing to pay at the door. The card payment page may add a small fee.", { x: money(p.codAmount) })}</p>
+      <ActionForm action={recipientPayAction} className="mt-4">
+        <input type="hidden" name="tracking" value={p.tracking} />
+        <Submit>{t("Pay {x} DZD by card", { x: money(p.codAmount) })}</Submit>
+      </ActionForm>
+    </Card>
+  );
+}
+
+function PaymentResult({ status }: { status: string }) {
+  const paid = status === "paid";
+  const tone = paid ? "bg-success-soft text-success ring-success/20" : status === "pending" ? "bg-paper text-ink-2 ring-line" : "bg-danger-soft text-danger ring-danger/20";
+  return (
+    <div role="status" className={`rounded-2xl px-4 py-3 text-sm font-medium ring-1 ring-inset ${tone}`}>
+      {paid
+        ? t("Payment received. Thank you: there is nothing to pay at the door.")
+        : status === "pending"
+          ? t("We are waiting for the bank to confirm your payment. Refresh this page in a minute.")
+          : status === "refund_due"
+            ? t("Your payment arrived after the parcel was closed. It will be refunded.")
+            : t("The payment did not go through. No money was taken. You can try again or pay in cash at the door.")}
+    </div>
+  );
+}
+
+function Manage({ p, unlocked, payable }: { p: P; unlocked: boolean; payable: boolean }) {
   const confirm = p.confirmation === "pending" && p.status === "created";
   // Another day and directions are for a courier coming to the door.
   const open = !isTerminal(p.status as Status) && p.status !== "return_initiated" && p.deliveryType === "home" && !confirm;
@@ -116,16 +161,18 @@ function Manage({ p, unlocked }: { p: P; unlocked: boolean }) {
       </Card>
     );
   }
-  if (!open && !canRate && !confirm) return null;
+  if (!open && !canRate && !confirm && !(payable && !unlocked)) return null;
   if (!unlocked) {
     return (
       <Card className={`p-5 sm:p-6 ${confirm ? "ring-2 ring-accent/40" : ""}`}>
-        <h2 className="flex items-center gap-2 text-[15px] font-semibold"><ShieldCheck size={17} className="text-accent" />{confirm ? t("Confirm your order from {shop}", { shop: p.merchantName }) : open ? t("Is this parcel for you?") : t("How was your delivery?")}</h2>
+        <h2 className="flex items-center gap-2 text-[15px] font-semibold"><ShieldCheck size={17} className="text-accent" />{confirm ? t("Confirm your order from {shop}", { shop: p.merchantName }) : open || payable ? t("Is this parcel for you?") : t("How was your delivery?")}</h2>
         <p className="mt-1 text-sm text-ink-2">
           {confirm
             ? t("It is shipped once you confirm. First enter the last four digits of your phone number.")
             : open
               ? t("Choose another day or leave directions for the courier. First confirm the last four digits of your phone number.")
+              : payable
+                ? t("Pay by card before delivery. First confirm the last four digits of your phone number.")
               : t("Rate the delivery. First confirm the last four digits of your phone number.")}
         </p>
         <ActionForm action={recipientVerifyAction} className="mt-4 flex flex-wrap gap-2">
@@ -157,9 +204,17 @@ function Manage({ p, unlocked }: { p: P; unlocked: boolean }) {
             <Submit variant="ghost">{t("No, cancel the order")}</Submit>
           </ActionForm>
         </div>
+        {payable && (
+          <ActionForm action={recipientPayAction} className="mt-4 border-t border-line pt-4">
+            <input type="hidden" name="tracking" value={p.tracking} />
+            <p className="mb-2 text-sm text-ink-2">{t("Or confirm by paying now with your CIB or Edahabia card: nothing to pay at the door.")}</p>
+            <Submit variant="dark"><CreditCard size={16} /> {t("Pay {x} DZD by card", { x: money(p.codAmount) })}</Submit>
+          </ActionForm>
+        )}
       </Card>
     );
   }
+  if (!open && !canRate) return null;
   const days = rescheduleDays();
   return (
     <Card className="divide-y divide-line">

@@ -12,6 +12,8 @@ export type FormState =
       secret?: string;
       /** Shown large, to read from a distance: the sorting lane after a scan. */
       big?: string;
+      /** A link to copy or share (a card payment link). */
+      link?: string;
       /** Recovery codes, shown once in a grid. */
       codes?: string[];
     }
@@ -47,6 +49,7 @@ export function ActionForm({ action, className, children }: { action: Action; cl
         </p>
       )}
       {state?.secret && <SecretBox value={state.secret} />}
+      {state?.link && <LinkBox value={state.link} />}
       {state?.codes && (
         <div className="mt-2 basis-full rounded-xl bg-navy p-4 text-white">
           <ul dir="ltr" className="grid grid-cols-2 gap-x-6 gap-y-1.5 font-mono text-[15px] sm:grid-cols-5">
@@ -117,6 +120,19 @@ export function SecretBox({ value }: { value: string }) {
       >
         {copied ? t("Copied") : t("Copy")}
       </button>
+    </div>
+  );
+}
+
+/** A link with copy and WhatsApp buttons. */
+export function LinkBox({ value }: { value: string }) {
+  const t = useT();
+  return (
+    <div className="basis-full">
+      <SecretBox value={value} />
+      <a href={`https://wa.me/?text=${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-sm font-medium text-accent hover:underline">
+        {t("Share on WhatsApp")}
+      </a>
     </div>
   );
 }

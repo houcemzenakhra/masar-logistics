@@ -1,7 +1,7 @@
 import { t } from "@/lib/i18n";
 import { Badge } from "./ui";
 
-const KIND = { delivery: ["Delivery", "success"], return_fee: ["Return fee", "warn"], handover: ["Handover", "info"], payout: ["Payout", "progress"], claim: ["Claim payment", "success"], courier_pay: ["Courier pay", "progress"], cash_adjustment: ["Cash adjustment", "warn"] } as const;
+const KIND = { delivery: ["Delivery", "success"], return_fee: ["Return fee", "warn"], handover: ["Handover", "info"], payout: ["Payout", "progress"], claim: ["Claim payment", "success"], courier_pay: ["Courier pay", "progress"], cash_adjustment: ["Cash adjustment", "warn"], card_payment: ["Card payment", "success"], card_refund: ["Card refund", "warn"], card_settlement: ["Card payout", "info"] } as const;
 
 export const KindBadge = ({ kind }: { kind: keyof typeof KIND }) => <Badge tone={KIND[kind][1]}>{t(KIND[kind][0])}</Badge>;
 

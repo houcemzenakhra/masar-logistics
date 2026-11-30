@@ -12,8 +12,10 @@ import { acct, post } from "./ledger";
 import { FAIL_REASONS, REASON_TEXT, merchantUsers, notify, type FailReason } from "./notify";
 import { queueParcelSms } from "./sms";
 import { announceHold, assessOrder } from "./risk";
+import { flagRefund } from "./payments";
 
-export class DomainError extends Error {}
+import { DomainError } from "./errors";
+export { DomainError };
 
 /** The merchant's order number is already on a parcel. Carries the existing tracking number. */
 export class DuplicateOrderError extends DomainError {
@@ -72,6 +74,7 @@ const view = {
   riskScore: parcels.riskScore,
   riskReasons: parcels.riskReasons,
   riskHold: parcels.riskHold,
+  prepaidAmount: parcels.prepaidAmount,
   confirmedAt: parcels.confirmedAt,
   deliveryType: parcels.deliveryType,
   stopDeskId: parcels.stopDeskId,
@@ -508,6 +511,9 @@ export async function transition(db: Q, input: TransitionInput) {
     }
 
     const [updated] = await tx.update(parcels).set(patch).where(eq(parcels.id, p.id)).returning();
+
+    // Paid by card but going back (or cancelled, lost): the recipient gets the money back.
+    if (p.prepaidAmount > 0 && ["return_initiated", "returned", "cancelled", "lost"].includes(updated.status)) await flagRefund(tx, p.id);
 
     // What the recipient did not keep, or the item taken in exchange, goes back to the merchant.
     let leg: typeof parcels.$inferSelect | null = null;

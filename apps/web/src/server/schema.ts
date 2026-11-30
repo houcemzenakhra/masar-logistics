@@ -296,6 +296,8 @@ export const parcels = pgTable(
     riskReasons: jsonb("risk_reasons").$type<{ code: string; n?: number }[]>().notNull().default([]),
     /** Held for a high risk: no pickup until the merchant or operations sends it anyway. */
     riskHold: boolean("risk_hold").notNull().default(false),
+    /** Paid by card before delivery: what was paid. `codAmount` is then 0. */
+    prepaidAmount: integer("prepaid_amount").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
@@ -333,7 +335,7 @@ export const parcelEvents = pgTable(
 /** Double-entry ledger. Every transaction's lines sum to zero. */
 export const ledgerTxns = pgTable("ledger_txns", {
   id: id(),
-  kind: text("kind", { enum: ["delivery", "return_fee", "handover", "payout", "claim", "courier_pay", "cash_adjustment"] }).notNull(),
+  kind: text("kind", { enum: ["delivery", "return_fee", "handover", "payout", "claim", "courier_pay", "cash_adjustment", "card_payment", "card_refund", "card_settlement"] }).notNull(),
   parcelId: text("parcel_id").references(() => parcels.id),
   memo: text("memo").notNull().default(""),
   createdBy: text("created_by").references(() => users.id),
@@ -709,3 +711,31 @@ export const addressLookups = pgTable("address_lookups", {
   result: jsonb("result").notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * Card payments (CIB, Edahabia) through Chargily Pay: a recipient paying for a parcel before
+ * delivery, or a merchant adding money to their balance. Money only moves in the ledger once the
+ * payment provider says it is paid.
+ */
+export const payments = pgTable(
+  "payments",
+  {
+    id: id(),
+    kind: text("kind", { enum: ["parcel", "wallet"] }).notNull(),
+    merchantId: text("merchant_id").notNull().references(() => merchants.id),
+    parcelId: text("parcel_id").references(() => parcels.id),
+    amount: integer("amount").notNull(),
+    status: text("status", { enum: ["pending", "paid", "failed", "canceled", "refund_due", "refunded"] }).notNull().default("pending"),
+    /** `chargily` (test or live) or `demo` (no money moves; only with PAYMENTS_DEMO=1). */
+    provider: text("provider").notNull(),
+    livemode: boolean("livemode").notNull().default(false),
+    providerId: text("provider_id").unique(),
+    checkoutUrl: text("checkout_url"),
+    createdBy: text("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+    note: text("note").notNull().default(""),
+  },
+  (t) => [index("payments_parcel_idx").on(t.parcelId), index("payments_merchant_idx").on(t.merchantId), index("payments_status_idx").on(t.status)],
+);

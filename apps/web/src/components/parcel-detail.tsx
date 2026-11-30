@@ -1,6 +1,6 @@
 import { MessageSquareQuote, Printer, Star } from "lucide-react";
 import Link from "next/link";
-import { confirmOrderAction, deliverAction, measureAction, releaseHoldAction, transitionAction } from "@/app/actions";
+import { confirmOrderAction, deliverAction, measureAction, paymentLinkAction, releaseHoldAction, transitionAction } from "@/app/actions";
 import { dateTime } from "@/lib/format";
 import { place, t } from "@/lib/i18n";
 import type { Session } from "@/server/auth";
@@ -12,6 +12,7 @@ import type { getParcel } from "@/server/services/parcels";
 import type { listRequests } from "@/server/services/recipient";
 import type { RecipientHistory, linkedParcels } from "@/server/services/returns";
 import { RISK_TEXT, levelOf, type RiskCode, type RiskPolicy } from "@/server/services/risk";
+import { canPrepay } from "@/server/services/payments";
 import { ActionForm, Submit } from "./forms";
 import { ProgressRail, Timeline } from "./tracking";
 import { Badge, Card, CardHeader, Field, Input, LinkButton, Money, Select, StatusBadge } from "./ui";
@@ -246,13 +247,13 @@ function History({ h }: { h: RecipientHistory }) {
   );
 }
 
-export function ParcelDetail({ p, session, couriers = [], bag, sms, door, returns, riskPolicy }: { p: Parcel; session: Session; couriers?: { id: string; name: string }[]; bag?: { id: string; code: string } | null; sms?: Sms[]; door?: DoorInfo; returns?: ReturnsInfo; riskPolicy?: RiskPolicy }) {
+export function ParcelDetail({ p, session, couriers = [], bag, sms, door, returns, riskPolicy, cardPayments = false }: { p: Parcel; session: Session; couriers?: { id: string; name: string }[]; bag?: { id: string; code: string } | null; sms?: Sms[]; door?: DoorInfo; returns?: ReturnsInfo; riskPolicy?: RiskPolicy; cardPayments?: boolean }) {
   const sees = session.role === "merchant" || session.role === "admin";
   // Delivery goes through the hand-over form (code, partial delivery); the rest are one-click moves.
   const next = nextStatuses(p.status as Status, session.role);
   const handOver = next.includes("delivered") && (session.role === "admin" || session.role === "hub");
   const moves = next.filter((to) => to !== "delivered" || !handOver);
-  const net = (p.collectedAmount ?? p.codAmount) - p.deliveryFee;
+  const net = (p.collectedAmount ?? p.codAmount) + p.prepaidAmount - p.deliveryFee;
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
       <div className="min-w-0 space-y-5">
@@ -345,11 +346,19 @@ export function ParcelDetail({ p, session, couriers = [], bag, sms, door, return
           <h2 className="text-[15px] font-semibold">{t("Money")}</h2>
           <dl className="mt-2 divide-y divide-line">
             <Row k="Cash to collect"><Money value={p.codAmount} /></Row>
+            {p.prepaidAmount > 0 && <Row k="Paid by card"><Money value={p.prepaidAmount} className="text-ok" /></Row>}
             {p.collectedAmount != null && <Row k="Collected (partial)"><Money value={p.collectedAmount} /></Row>}
             <Row k="Delivery fee"><Money value={p.deliveryFee} /></Row>
             <Row k={net >= 0 ? "Merchant receives" : "Merchant pays"}><Money value={Math.abs(net)} className="text-ok" /></Row>
             <Row k="Fee if returned"><Money value={p.returnFee} /></Row>
           </dl>
+          {sees && cardPayments && canPrepay(p) && (
+            <ActionForm action={paymentLinkAction} className="mt-3 border-t border-line pt-3">
+              <input type="hidden" name="parcelId" value={p.id} />
+              <p className="mb-2 text-[13px] text-muted">{t("The customer can pay by CIB or Edahabia card before delivery.")}</p>
+              <Submit size="sm" variant="ghost">{t("Get a card payment link")}</Submit>
+            </ActionForm>
+          )}
         </Card>
         <Card className="p-5">
           <h2 className="text-[15px] font-semibold">{t("Shipment")}</h2>
