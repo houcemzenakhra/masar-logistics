@@ -34,7 +34,7 @@ const month = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Algiers", yea
 beforeAll(async () => {
   db = await memoryDb();
   const hubId = await seedReference(db);
-  const [m] = await db.insert(merchants).values({ name: "Shop", phone: "0550 00 00 01", wilayaId: 16 }).returning();
+  const [m] = await db.insert(merchants).values({ name: "Shop", phone: "0550 00 00 01", wilayaId: 16, kycStatus: "approved" }).returning();
   const pw = await hashPassword("x");
   const mk = async (role: Actor["role"], email: string, h: string | null, merchantId: string | null = null): Promise<Actor> => {
     const [u] = await db.insert(users).values({ name: email, email, role, passwordHash: pw, merchantId, hubId: h }).returning();

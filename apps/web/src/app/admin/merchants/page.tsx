@@ -1,6 +1,8 @@
 import { merchantStatusAction, payoutAction } from "@/app/actions";
 import { ActionForm, Submit } from "@/components/forms";
 import { ResetLinkButton } from "@/components/reset-link";
+import Link from "next/link";
+import { KycBadge } from "@/components/kyc-badge";
 import { Badge, Card, CardHeader, Input, Money, PageHeader, Table, Td } from "@/components/ui";
 import { dateOnly, money } from "@/lib/format";
 import { place, t } from "@/lib/i18n";
@@ -8,6 +10,7 @@ import { requireStaff } from "@/lib/session";
 import { getDb } from "@/server/db";
 import { listMerchants } from "@/server/services/directory";
 import { acct, balance, balancesByPrefix } from "@/server/services/ledger";
+import { listKycQueue } from "@/server/services/kyc";
 
 function StatusForm({ id, status, label, variant }: { id: string; status: "active" | "suspended"; label: string; variant: "primary" | "ghost" | "danger" }) {
   return (
@@ -22,7 +25,7 @@ function StatusForm({ id, status, label, variant }: { id: string; status: "activ
 export default async function Merchants() {
   await requireStaff("merchants");
   const db = await getDb();
-  const [merchants, bal, cash] = await Promise.all([listMerchants(db), balancesByPrefix(db, "merchant"), balance(db, acct.companyCash)]);
+  const [merchants, bal, cash, toCheck] = await Promise.all([listMerchants(db), balancesByPrefix(db, "merchant"), balance(db, acct.companyCash), listKycQueue(db)]);
   const pending = merchants.filter((m) => m.status === "pending");
   const rest = merchants.filter((m) => m.status !== "pending");
   return (
@@ -54,6 +57,19 @@ export default async function Merchants() {
           </Table>
         </Card>
       )}
+      {toCheck.length > 0 && (
+        <Card className="mb-5 border-info/30">
+          <CardHeader title={`${t("Papers to check")} (${toCheck.length})`} hint={t("Payouts to these merchants wait until their papers are verified.")} />
+          <ul className="divide-y divide-line">
+            {toCheck.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
+                <span><span className="font-medium">{m.name}</span>{m.note && <span className="ms-2 text-muted">{t(m.note)}</span>}</span>
+                <Link href={`/admin/merchants/${m.id}`} className="font-medium text-accent hover:underline">{t("Review")}</Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card>
         <Table head={["Merchant", "Wilaya", "Parcels", "Owed", "Pay out", ""]} empty={rest.length === 0}>
           {rest.map((m) => {
@@ -61,7 +77,8 @@ export default async function Merchants() {
             return (
               <tr key={m.id}>
                 <Td className="whitespace-nowrap">
-                  <p className="font-medium">{m.name} {m.status === "suspended" && <Badge tone="danger">{t("Suspended")}</Badge>}</p>
+                  <p className="font-medium"><Link href={`/admin/merchants/${m.id}`} className="hover:text-accent">{m.name}</Link> {m.status === "suspended" && <Badge tone="danger">{t("Suspended")}</Badge>}</p>
+                  <p className="mt-0.5"><KycBadge status={m.kycStatus} /></p>
                   <p className="ltr text-[13px] text-muted">{m.phone}</p>
                 </Td>
                 <Td className="whitespace-nowrap">{place(m.wilaya, m.wilayaAr)}</Td>

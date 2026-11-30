@@ -1,5 +1,6 @@
 import { desc, eq, like, sql } from "drizzle-orm";
 import type { Q } from "../db";
+import { assertCanBePaid } from "./kyc";
 import { ledgerLines, ledgerTxns } from "../schema";
 
 export const acct = {
@@ -77,6 +78,7 @@ export async function handover(q: Q, a: { courierId: string; amount: number; by:
 
 export async function payout(q: Q, a: { merchantId: string; amount: number; by: string }) {
   if (!Number.isInteger(a.amount) || a.amount <= 0) throw new Error("Amount must be a positive whole number");
+  await assertCanBePaid(q, a.merchantId);
   const owed = await merchantOwed(q, a.merchantId);
   if (a.amount > owed) throw new Error(`Only ${owed} DZD is owed to this merchant`);
   const cash = await balance(q, acct.companyCash);

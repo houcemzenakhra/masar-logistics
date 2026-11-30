@@ -81,6 +81,7 @@ export function Submit({
   className = "",
   name,
   value,
+  disabled = false,
 }: {
   children: ReactNode;
   variant?: keyof typeof VARIANT;
@@ -88,6 +89,7 @@ export function Submit({
   className?: string;
   name?: string;
   value?: string;
+  disabled?: boolean;
 }) {
   const t = useT();
   const status = useFormStatus();
@@ -98,8 +100,8 @@ export function Submit({
       type="submit"
       name={name}
       value={value}
-      disabled={pending}
-      className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-medium transition-colors disabled:opacity-60 ${sz} ${VARIANT[variant]} ${className}`}
+      disabled={pending || disabled}
+      className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${sz} ${VARIANT[variant]} ${className}`}
     >
       {pending ? t("Working…") : children}
     </button>

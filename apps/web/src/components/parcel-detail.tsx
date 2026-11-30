@@ -349,6 +349,8 @@ export function ParcelDetail({ p, session, couriers = [], bag, sms, door, return
             {p.prepaidAmount > 0 && <Row k="Paid by card"><Money value={p.prepaidAmount} className="text-ok" /></Row>}
             {p.collectedAmount != null && <Row k="Collected (partial)"><Money value={p.collectedAmount} /></Row>}
             <Row k="Delivery fee"><Money value={p.deliveryFee} /></Row>
+            {p.feeBreakdown && p.feeBreakdown.discount > 0 && <Row k={t("Volume discount ({x}%)", { x: p.feeBreakdown.discountPct })}><span className="text-ok">−<Money value={p.feeBreakdown.discount} /></span></Row>}
+            {p.feeBreakdown && p.feeBreakdown.codFee > 0 && <Row k="Of which fee on cash collected"><Money value={p.feeBreakdown.codFee} /></Row>}
             <Row k={net >= 0 ? "Merchant receives" : "Merchant pays"}><Money value={Math.abs(net)} className="text-ok" /></Row>
             <Row k="Fee if returned"><Money value={p.returnFee} /></Row>
           </dl>

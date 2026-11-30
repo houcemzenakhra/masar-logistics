@@ -9,6 +9,7 @@ import { cashHandovers, courierPayRuns, hubs, ledgerLines, ledgerTxns, merchants
 import { acct, balance, courierCash, merchantOwed, post } from "./ledger";
 import { admins, merchantUsers, notify } from "./notify";
 import { DomainError } from "./errors";
+import { assertCanBePaid, payoutAccountChanged } from "./kyc";
 import type { Actor } from "./parcels";
 
 const fmt = (n: number) => new Intl.NumberFormat("en-US").format(n);
@@ -65,9 +66,12 @@ export function checkPayoutAccount(method: "ccp" | "bank", raw: string) {
 export async function setPayoutDetails(q: Q, merchantId: string, v: { method: "ccp" | "bank"; account: string; holder: string; legalName?: string; nif?: string; rc?: string }) {
   const holder = v.holder.trim();
   if (holder.length < 3) throw new DomainError("Enter the account holder's name as the bank knows it");
+  const account = checkPayoutAccount(v.method, v.account);
+  const [before] = await q.select({ method: merchants.payoutMethod, account: merchants.payoutAccount, holder: merchants.payoutHolder }).from(merchants).where(eq(merchants.id, merchantId));
+  if (before?.account && (before.account !== account || before.method !== v.method || before.holder !== holder.slice(0, 80))) await payoutAccountChanged(q, merchantId);
   await q
     .update(merchants)
-    .set({ payoutMethod: v.method, payoutAccount: checkPayoutAccount(v.method, v.account), payoutHolder: holder.slice(0, 80), legalName: v.legalName?.trim().slice(0, 120) ?? "", nif: v.nif?.trim().slice(0, 30) ?? "", rc: v.rc?.trim().slice(0, 30) ?? "" })
+    .set({ payoutMethod: v.method, payoutAccount: account, payoutHolder: holder.slice(0, 80), legalName: v.legalName?.trim().slice(0, 120) ?? "", nif: v.nif?.trim().slice(0, 30) ?? "", rc: v.rc?.trim().slice(0, 30) ?? "" })
     .where(eq(merchants.id, merchantId));
 }
 
@@ -89,6 +93,7 @@ export async function requestPayout(db: Q, merchantId: string, amount: number, a
     const [m] = await tx.select().from(merchants).where(eq(merchants.id, merchantId)).for("update");
     if (!m) throw new DomainError("Merchant not found");
     if (!m.payoutMethod || !m.payoutAccount) throw new DomainError("Add your CCP or bank account first");
+    await assertCanBePaid(tx, merchantId);
     const n = Math.round(amount);
     if (!(n >= MIN_PAYOUT)) throw new DomainError(`The smallest payout is ${fmt(MIN_PAYOUT)} DZD`);
     const { available } = await payoutAvailable(tx, merchantId);

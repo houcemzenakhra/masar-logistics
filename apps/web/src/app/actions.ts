@@ -41,6 +41,8 @@ import { DeskError, createDesk, setDeskActive, setDeskSettings } from "@/server/
 import { answerConfirmation, setConfirmOrders, setHistorySettings } from "@/server/services/returns";
 import { releaseHold, setRiskPolicy } from "@/server/services/risk";
 import { setCourierCashLimit } from "@/server/services/money";
+import { reviewKyc, setKycPolicy, submitKyc, uploadDocument, type DocKind } from "@/server/services/kyc";
+import { clearContract, setContract, type ContractInput } from "@/server/services/contracts";
 import { PaymentError, demoPayments, markPaid, markRefunded, markUnpaid, recordSettlement, startParcelPayment, startWalletPayment } from "@/server/services/payments";
 import { readAddress, type ReadAddress } from "@/server/services/address";
 import { PARCEL_KINDS, dispatch, queueSms, renderResetSms, setSmsSettings } from "@/server/services/sms";
@@ -1238,5 +1240,90 @@ export async function cashLimitAction(_: FormState, fd: FormData): Promise<FormS
     await log(s, "courier.cash_limit", "user", str(fd, "courierId"), { limit });
     refresh();
     return { ok: t("Saved.") };
+  });
+}
+
+// ---------- merchant verification and contracts ----------
+
+export async function uploadDocumentAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireRole("merchant");
+  return guard(async (t) => {
+    const file = fd.get("file");
+    if (!(file instanceof File) || file.size === 0) throw new DomainError("Choose a file");
+    await uploadDocument(await getDb(), { merchantId: s.merchantId!, kind: str(fd, "kind") as DocKind, fileName: file.name, bytes: Buffer.from(await file.arrayBuffer()) }, s);
+    refresh();
+    return { ok: t("Uploaded.") };
+  });
+}
+
+export async function submitKycAction(): Promise<FormState> {
+  const s = await requireRole("merchant");
+  return guard(async (t) => {
+    await submitKyc(await getDb(), s.merchantId!, s);
+    await log(s, "kyc.submit", "merchant", s.merchantId!);
+    refresh();
+    return { ok: t("Sent. We will check your papers within two working days.") };
+  });
+}
+
+export async function reviewKycAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("merchants");
+  return guard(async (t) => {
+    const decision = str(fd, "decision") === "approved" ? "approved" : "rejected";
+    await reviewKyc(await getDb(), str(fd, "merchantId"), decision, str(fd, "note"), s);
+    await log(s, `kyc.${decision}`, "merchant", str(fd, "merchantId"));
+    refresh();
+    return { ok: t(decision === "approved" ? "Verified. Payouts are open for this merchant." : "Sent back to the merchant with your reason.") };
+  });
+}
+
+export async function kycPolicyAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("settings");
+  return guard(async (t) => {
+    const v = { requiredForPayouts: fd.get("requiredForPayouts") === "on" };
+    await setKycPolicy(await getDb(), v);
+    await log(s, "settings.kyc", "settings", "kyc", v);
+    refresh();
+    return { ok: t("Saved.") };
+  });
+}
+
+export async function contractAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("merchants");
+  return guard(async (t) => {
+    const num = (k: string) => {
+      const v = str(fd, k).replace(/\s/g, "");
+      return v === "" ? null : Number(v);
+    };
+    const tiers: ContractInput["tiers"] = {};
+    for (const k of ["local", "north", "highlands", "south"] as const) {
+      const base = num(`${k}.base`), kg = num(`${k}.perExtraKg`), ret = num(`${k}.returnFee`);
+      if (base == null && kg == null && ret == null) continue;
+      if (base == null || kg == null || ret == null) throw new DomainError("Give all three numbers for a tier, or leave all three empty");
+      tiers[k] = { base, perExtraKg: kg, returnFee: ret };
+    }
+    const volume: ContractInput["volume"] = [];
+    for (let i = 0; i < 4; i++) {
+      const from = num(`v${i}.from`), pct = num(`v${i}.pct`);
+      if (from == null && pct == null) continue;
+      if (from == null || pct == null) throw new DomainError("Give both the number of parcels and the discount for a volume step");
+      volume.push({ from, pct });
+    }
+    const pct = Number(str(fd, "codPct").replace(",", ".") || 0);
+    const v = { tiers, volume, codBp: Math.round(pct * 100), codMin: num("codMin") ?? 0, note: str(fd, "note") };
+    await setContract(await getDb(), str(fd, "merchantId"), v, s);
+    await log(s, "merchant.contract", "merchant", str(fd, "merchantId"), v);
+    refresh();
+    return { ok: t("Saved. New orders use these rates.") };
+  });
+}
+
+export async function clearContractAction(_: FormState, fd: FormData): Promise<FormState> {
+  const s = await requireStaff("merchants");
+  return guard(async (t) => {
+    await clearContract(await getDb(), str(fd, "merchantId"), s);
+    await log(s, "merchant.contract_cleared", "merchant", str(fd, "merchantId"));
+    refresh();
+    return { ok: t("Removed. New orders use the public rates.") };
   });
 }

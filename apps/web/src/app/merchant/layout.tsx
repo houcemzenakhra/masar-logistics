@@ -16,6 +16,7 @@ const ITEMS: NavItem[] = [
   { href: "/merchant/import", label: "Import", icon: "upload" },
   { href: "/merchant/pickups", label: "Pickups", icon: "truck" },
   { href: "/merchant/wallet", label: "Wallet", icon: "wallet" },
+  { href: "/merchant/verification", label: "Verification", icon: "shield" },
   { href: "/merchant/claims", label: "Claims", icon: "claims" },
   { href: "/merchant/integrations", label: "Integrations", icon: "plug" },
   { href: "/merchant/settings", label: "Settings", icon: "settings" },

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { brandAction, companyAction, deliverySettingsAction, returnsSettingsAction, securityPolicyAction } from "@/app/actions";
+import { brandAction, companyAction, deliverySettingsAction, kycPolicyAction, returnsSettingsAction, securityPolicyAction } from "@/app/actions";
 import { ActionForm, Submit } from "@/components/forms";
 import { Badge, Card, CardHeader, Field, Input, PageHeader, Stat } from "@/components/ui";
 import { t } from "@/lib/i18n";
@@ -12,6 +12,7 @@ import { getHistorySettings } from "@/server/services/returns";
 import { getBrand } from "@/server/services/brand";
 import { runChecks } from "@/server/services/health";
 import { getSecurityPolicy } from "@/server/services/twostep";
+import { getKycPolicy } from "@/server/services/kyc";
 import { users } from "@/server/schema";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -20,7 +21,7 @@ export const metadata = { title: "Settings" };
 export default async function Settings() {
   await requireStaff("settings");
   const db = await getDb();
-  const [cfg, push, company, history, policy, brand, health, staffRows] = await Promise.all([
+  const [cfg, push, company, history, policy, brand, health, staffRows, kyc] = await Promise.all([
     getDeliverySettings(db),
     pushStats(db),
     getCompany(db),
@@ -29,6 +30,7 @@ export default async function Settings() {
     getBrand(db),
     runChecks(db),
     db.select({ on: users.totpEnabledAt }).from(users).where(and(inArray(users.role, ["admin", "hub"]), eq(users.active, true))),
+    getKycPolicy(db),
   ]);
   const staff = staffRows.map((r) => ({ on: !!r.on }));
   const options = [
@@ -105,6 +107,19 @@ export default async function Settings() {
               </span>
             </label>
             <p className="text-xs text-muted">{t("Staff with two-step sign-in: {a} of {b}.", { a: staff.filter((x) => x.on).length, b: staff.length })} <Link href="/account/security" className="text-accent-deep hover:underline">{t("Your security")}</Link></p>
+            <Submit>{t("Save")}</Submit>
+          </ActionForm>
+        </Card>
+        <Card>
+          <CardHeader title={t("Merchant verification")} hint={t("Papers merchants send before they are paid: business registration, manager's ID, proof of the payout account.")} />
+          <ActionForm action={kycPolicyAction} className="space-y-3 p-5">
+            <label className="flex items-start gap-3">
+              <input type="checkbox" name="requiredForPayouts" defaultChecked={kyc.requiredForPayouts} className="mt-0.5 size-4 shrink-0 accent-accent" />
+              <span className="text-sm">
+                <span className="font-medium">{t("Pay only verified merchants")}</span>
+                <span className="block text-muted">{t("Payout requests and payouts wait until the merchant's papers are accepted.")}</span>
+              </span>
+            </label>
             <Submit>{t("Save")}</Submit>
           </ActionForm>
         </Card>

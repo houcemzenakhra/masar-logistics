@@ -24,7 +24,7 @@ beforeAll(async () => {
   const hubId = (hubIds = await seedReference(db));
   // These tests are about the parcel flow; the risk score has its own tests.
   await setRiskPolicy(db, { enabled: false, confirmAt: 40, holdAt: 70 });
-  const [m] = await db.insert(merchants).values({ name: "Shop", phone: "0", wilayaId: 16 }).returning();
+  const [m] = await db.insert(merchants).values({ name: "Shop", phone: "0", wilayaId: 16, kycStatus: "approved" }).returning();
   const pw = await hashPassword("x");
   const mk = async (role: Actor["role"], email: string, merchantId: string | null = null): Promise<Actor> => {
     const [u] = await db.insert(users).values({ name: email, email, role, passwordHash: pw, merchantId, hubId: hubId.ALG }).returning();

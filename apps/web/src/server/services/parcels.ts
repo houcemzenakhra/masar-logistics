@@ -14,6 +14,7 @@ import { queueParcelSms } from "./sms";
 import { announceHold, assessOrder } from "./risk";
 import { flagRefund } from "./payments";
 import { checkCashLimit } from "./money";
+import { codFee, contractTier, getContract, sentThisMonth, volumePct } from "./contracts";
 
 import { DomainError } from "./errors";
 export { DomainError };
@@ -76,6 +77,7 @@ const view = {
   riskReasons: parcels.riskReasons,
   riskHold: parcels.riskHold,
   prepaidAmount: parcels.prepaidAmount,
+  feeBreakdown: parcels.feeBreakdown,
   confirmedAt: parcels.confirmedAt,
   deliveryType: parcels.deliveryType,
   stopDeskId: parcels.stopDeskId,
@@ -197,12 +199,23 @@ function checkSize(s: Size): Size {
   return { lengthCm, widthCm, heightCm };
 }
 
-/** Fees for a parcel between two wilayas, by its chargeable weight, with the stop desk discount. */
-async function priceFor(tx: Q, a: { origin: { id: number; zone: number }; dest: { id: number; zone: number }; weightKg: number; size: Size; desk: boolean }) {
-  const [tier] = await tx.select().from(rateTiers).where(eq(rateTiers.key, tierFor(a.origin, a.dest)));
+/**
+ * Fees for a parcel between two wilayas, by its chargeable weight, with the stop desk discount.
+ * With a merchant contract: its own tier rates, the volume discount (`discountPct` when re-pricing
+ * keeps the one given at creation) and the fee on cash collected.
+ */
+async function priceFor(tx: Q, a: { origin: { id: number; zone: number }; dest: { id: number; zone: number }; weightKg: number; size: Size; desk: boolean; merchantId?: string; cod?: number; discountPct?: number }) {
+  const [publicTier] = await tx.select().from(rateTiers).where(eq(rateTiers.key, tierFor(a.origin, a.dest)));
+  const contract = a.merchantId ? await getContract(tx, a.merchantId) : null;
+  const tier = contractTier(publicTier, contract);
   const kg = chargeableKg(a.weightKg, a.size, (await getPricingSettings(tx)).divisor);
   const price = quote(tier, kg);
-  return { deliveryFee: a.desk ? deskFee(price.deliveryFee, await getDeskSettings(tx)) : price.deliveryFee, returnFee: price.returnFee, chargeableKg: kg };
+  const base = a.desk ? deskFee(price.deliveryFee, await getDeskSettings(tx)) : price.deliveryFee;
+  if (!contract) return { deliveryFee: base, returnFee: price.returnFee, chargeableKg: kg, breakdown: null };
+  const discountPct = a.discountPct ?? volumePct(contract, await sentThisMonth(tx, a.merchantId!));
+  const discount = Math.round((base * discountPct) / 100);
+  const cf = codFee(contract, a.cod ?? 0);
+  return { deliveryFee: base - discount + cf, returnFee: price.returnFee, chargeableKg: kg, breakdown: { base, discountPct, discount, codFee: cf } };
 }
 
 export async function getTiers(q: Q): Promise<Tier[]> {
@@ -285,7 +298,7 @@ export async function createParcel(db: Q, input: NewParcel, actor: Actor, at = n
     const dest = ws.find((w) => w.id === input.destWilayaId);
     if (!origin || !dest) throw new DomainError("Unknown wilaya");
     const size = checkSize(input);
-    const price = await priceFor(tx, { origin, dest, weightKg: input.weightKg, size, desk: !!desk });
+    const price = await priceFor(tx, { origin, dest, weightKg: input.weightKg, size, desk: !!desk, merchantId: input.merchantId, cod: input.codAmount });
     const fee = price.deliveryFee;
     const phone = normalizeMobile(input.recipientPhone);
     const risk = await assessOrder(tx, { phone: phone ?? input.recipientPhone.trim(), cod: input.codAmount, validPhone: !!phone, communeChosen: !!input.communeId || !!desk });
@@ -313,6 +326,7 @@ export async function createParcel(db: Q, input: NewParcel, actor: Actor, at = n
         originWilayaId: origin.id,
         deliveryFee: fee,
         returnFee: price.returnFee,
+        feeBreakdown: price.breakdown,
         originHubId: origin.hubId,
         destHubId: desk?.hubId ?? dest.hubId,
         createdAt: at,
@@ -604,9 +618,9 @@ export async function measureParcel(db: Q, a: { parcelId: string; weightKg: numb
     if (["delivered", "returned", "cancelled", "lost"].includes(p.status) || p.kind !== "delivery") throw new DomainError("This parcel's fees are settled");
     if (actor.role === "hub" && p.currentHubId !== actor.hubId) throw new DomainError("Measure parcels on your hub's floor");
     const ws = await tx.select().from(wilayas).where(inArray(wilayas.id, [p.originWilayaId, p.destWilayaId]));
-    const price = await priceFor(tx, { origin: ws.find((w) => w.id === p.originWilayaId)!, dest: ws.find((w) => w.id === p.destWilayaId)!, weightKg: a.weightKg, size, desk: p.deliveryType === "desk" });
+    const price = await priceFor(tx, { origin: ws.find((w) => w.id === p.originWilayaId)!, dest: ws.find((w) => w.id === p.destWilayaId)!, weightKg: a.weightKg, size, desk: p.deliveryType === "desk", merchantId: p.merchantId, cod: p.codAmount + p.prepaidAmount, discountPct: p.feeBreakdown?.discountPct });
     const weightKg = Math.ceil(a.weightKg);
-    const [updated] = await tx.update(parcels).set({ weightKg, ...size, deliveryFee: price.deliveryFee, returnFee: price.returnFee, updatedAt: new Date() }).where(eq(parcels.id, p.id)).returning();
+    const [updated] = await tx.update(parcels).set({ weightKg, ...size, deliveryFee: price.deliveryFee, returnFee: price.returnFee, feeBreakdown: price.breakdown, updatedAt: new Date() }).where(eq(parcels.id, p.id)).returning();
     const dims = size.lengthCm ? `, ${size.lengthCm}×${size.widthCm}×${size.heightCm} cm` : "";
     await tx.insert(parcelEvents).values({
       parcelId: p.id,

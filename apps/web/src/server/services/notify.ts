@@ -50,6 +50,21 @@ const TEXTS = {
     fr: ["Commande confirmée", "{name} a confirmé {tracking}. Le colis peut être ramassé."],
     ar: ["تم تأكيد الطلب", "أكّد {name} الطلب {tracking}. يمكن استلامه الآن."],
   },
+  kyc_submitted: {
+    en: ["Papers to check", "{name} sent papers for verification."],
+    fr: ["Documents à vérifier", "{name} a envoyé ses documents pour vérification."],
+    ar: ["وثائق للتحقق", "أرسل {name} وثائقه للتحقق."],
+  },
+  kyc_approved: {
+    en: ["Account verified", "Your papers are checked. Payouts are open."],
+    fr: ["Compte vérifié", "Vos documents sont vérifiés. Les versements sont ouverts."],
+    ar: ["تم التحقق من الحساب", "تم التحقق من وثائقك. التحويلات متاحة الآن."],
+  },
+  kyc_rejected: {
+    en: ["Papers to send again", "Your papers could not be accepted: {note}. Send them again from Verification."],
+    fr: ["Documents à renvoyer", "Vos documents n'ont pas pu être acceptés : {note}. Renvoyez-les depuis Vérification."],
+    ar: ["وثائق يجب إعادة إرسالها", "تعذّر قبول وثائقك: {note}. أعد إرسالها من صفحة التحقق."],
+  },
   paid_online: {
     en: ["Paid by card", "{name} paid {amount} DZD by card for {tracking}. Nothing to collect at the door."],
     fr: ["Payé par carte", "{name} a payé {amount} DA par carte pour {tracking}. Rien à encaisser à la livraison."],

@@ -61,6 +61,12 @@ export default async function Wallet({ searchParams }: { searchParams: Promise<{
         )}
         <Card>
           <CardHeader title={t("Get paid")} hint={t("{x} DZD can be requested now.", { x: money(avail.available) })} />
+          {m.kycStatus !== "approved" && (
+            <p className="mx-5 mt-4 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">
+              {m.kycStatus === "submitted" ? t("Payouts open once your papers are checked.") : t("Verify your account to get paid.")}{" "}
+              <Link href="/merchant/verification" className="font-medium underline underline-offset-2">{t("Verification")}</Link>
+            </p>
+          )}
           {m.payoutMethod ? (
             <ActionForm action={requestPayoutAction} className="flex flex-wrap items-end gap-3 p-5">
               <Field label={t("Amount (DZD)")}><Input name="amount" type="number" min={MIN_PAYOUT} max={avail.available} defaultValue={avail.available >= MIN_PAYOUT ? avail.available : undefined} required className="!w-44" /></Field>

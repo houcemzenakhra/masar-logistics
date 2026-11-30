@@ -121,6 +121,20 @@ A double-entry ledger (`src/server/services/ledger.ts`). Every transaction's lin
 
 Balances are always computed from the lines, never stored.
 
+### Merchant verification and contract rates
+
+Before Masar pays a merchant, operations check their papers (`src/server/services/kyc.ts`):
+business registration, the manager's ID and proof of the payout account (the tax card is
+optional), sent from Verification as PDF, JPEG or PNG and checked by content, not name. Payout
+requests and payouts wait until the papers are accepted (Settings → Merchant verification turns
+this off). Changing the payout account of a verified merchant sends it back to review. Merchants
+that existed before this check are marked verified by the migration.
+
+Each merchant can have contract rates (`src/server/services/contracts.ts`, on the merchant's
+page under Merchants): its own rates for any tier, a discount on the delivery fee from a number of
+parcels in the month, and a fee on the cash collected with a minimum. Every order made under a
+contract keeps the breakdown, and re-weighing at the hub keeps the discount it was made with.
+
 ### Courier pay
 
 Couriers are paid per delivery and per pickup, with extra for deliveries to the highlands and the
@@ -294,6 +308,5 @@ All under `/api/v1`, JSON, `Authorization: Bearer <token>` from `POST /auth/logi
 - A recipient app (recipients use the tracking page: confirm orders, choose a day, rate).
 - App Store and Play Store releases: CI builds an Android APK and an unsigned iOS app; signing
   needs the store accounts.
-- KYC documents for merchants.
 - Shopify and YouCan apps (orders come in through their CSV exports today); WooCommerce has a plugin.
 - The wilaya-to-hub assignment, the rates and the stop desks in the seed are starting values to review.

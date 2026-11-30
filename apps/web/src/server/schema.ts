@@ -59,6 +59,14 @@ export const merchants = pgTable("merchants", {
   confirmOrders: boolean("confirm_orders").notNull().default(false),
   /** Days a courier comes for pickups, as Algeria weekdays 0 (Sunday) to 6, e.g. "0,2,4". Empty: every day. */
   pickupDays: text("pickup_days").notNull().default(""),
+  /**
+   * Identity check before money is paid out: `none` (nothing sent), `submitted` (waiting for
+   * operations), `approved`, `rejected` (see kycNote). Changing the payout account of an approved
+   * merchant sends it back to `submitted`.
+   */
+  kycStatus: text("kyc_status", { enum: ["none", "submitted", "approved", "rejected"] }).notNull().default("none"),
+  kycNote: text("kyc_note").notNull().default(""),
+  kycAt: timestamp("kyc_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
 
@@ -298,6 +306,8 @@ export const parcels = pgTable(
     riskReasons: jsonb("risk_reasons").$type<{ code: string; n?: number }[]>().notNull().default([]),
     /** Held for a high risk: no pickup until the merchant or operations sends it anyway. */
     riskHold: boolean("risk_hold").notNull().default(false),
+    /** How the delivery fee was worked out, when the merchant has contract rates. */
+    feeBreakdown: jsonb("fee_breakdown").$type<{ base: number; discountPct: number; discount: number; codFee: number }>(),
     /** Paid by card before delivery: what was paid. `codAmount` is then 0. */
     prepaidAmount: integer("prepaid_amount").notNull().default(0),
     createdAt: createdAt(),
@@ -743,3 +753,38 @@ export const payments = pgTable(
   },
   (t) => [index("payments_parcel_idx").on(t.parcelId), index("payments_merchant_idx").on(t.merchantId), index("payments_status_idx").on(t.status)],
 );
+
+/** Papers a merchant sends to be verified: business registration, manager's ID, proof of the payout account. */
+export const merchantDocuments = pgTable(
+  "merchant_documents",
+  {
+    id: id(),
+    merchantId: text("merchant_id").notNull().references(() => merchants.id),
+    kind: text("kind", { enum: ["registration", "tax", "id", "bank"] }).notNull(),
+    fileName: text("file_name").notNull(),
+    mime: text("mime").notNull(),
+    size: integer("size").notNull(),
+    /** The file as a data URL. Files are small (2 MB at most) and few per merchant. */
+    data: text("data").notNull(),
+    uploadedBy: text("uploaded_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("merchant_documents_merchant_idx").on(t.merchantId)],
+);
+
+/**
+ * A merchant's contract: its own rates per tier (anything not set follows the public rates), a
+ * discount by monthly volume, and a fee on the cash collected.
+ */
+export const merchantContracts = pgTable("merchant_contracts", {
+  merchantId: text("merchant_id").primaryKey().references(() => merchants.id),
+  tiers: jsonb("tiers").$type<Partial<Record<"local" | "north" | "highlands" | "south", { base: number; perExtraKg: number; returnFee: number }>>>().notNull().default({}),
+  /** Steps of parcels this month and the discount on the delivery fee from there, e.g. [{from: 300, pct: 5}]. */
+  volume: jsonb("volume").$type<{ from: number; pct: number }[]>().notNull().default([]),
+  /** Fee on the amount collected, in basis points (100 = 1%), with a minimum in DZD. */
+  codBp: integer("cod_bp").notNull().default(0),
+  codMin: integer("cod_min").notNull().default(0),
+  note: text("note").notNull().default(""),
+  updatedBy: text("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

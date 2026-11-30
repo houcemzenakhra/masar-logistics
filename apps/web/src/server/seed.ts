@@ -128,7 +128,7 @@ async function seedDemo(db: DB, hubId: Record<string, string>, password: string)
   const [m1, m2] = await db
     .insert(merchants)
     .values([
-      { name: "Dar El Moda", phone: "0550 12 34 56", wilayaId: 16, address: "12 rue Didouche Mourad, Alger" },
+      { name: "Dar El Moda", phone: "0550 12 34 56", wilayaId: 16, address: "12 rue Didouche Mourad, Alger", kycStatus: "approved", kycAt: new Date() },
       { name: "TechZone DZ", phone: "0661 98 76 54", wilayaId: 16, address: "Cité 5 Juillet, Bab Ezzouar" },
     ])
     .returning();

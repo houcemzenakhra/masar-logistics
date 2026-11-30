@@ -6,10 +6,15 @@ import { t } from "@/lib/i18n";
 import { requireRole } from "@/lib/session";
 import { getDb } from "@/server/db";
 import { merchants } from "@/server/schema";
+import { getContract } from "@/server/services/contracts";
+import { getTiers } from "@/server/services/parcels";
+import { money } from "@/lib/format";
 
 export default async function MerchantSettings() {
   const s = await requireRole("merchant");
-  const [m] = await (await getDb()).select().from(merchants).where(eq(merchants.id, s.merchantId!));
+  const db = await getDb();
+  const [[m], contract, tiers] = await Promise.all([db.select().from(merchants).where(eq(merchants.id, s.merchantId!)), getContract(db, s.merchantId!), getTiers(db)]);
+  const label = { local: "Same wilaya", north: "North", highlands: "Highlands", south: "South" } as const;
   return (
     <>
       <PageHeader title={t("Settings")} subtitle={t("How your orders are handled.")} />
@@ -26,6 +31,31 @@ export default async function MerchantSettings() {
           <Submit>{t("Save")}</Submit>
         </ActionForm>
       </Card>
+      {contract && (
+        <Card className="mt-5 max-w-2xl">
+          <CardHeader title={t("Your rates")} hint={contract.note || t("Agreed with Masar. They apply to new orders.")} />
+          <div className="space-y-4 p-5 text-sm">
+            <table className="w-full">
+              <thead><tr className="text-[12px] text-muted"><th className="pb-2 text-start font-normal">{t("Tier")}</th><th className="pb-2 text-end font-normal">{t("Base")}</th><th className="pb-2 text-end font-normal">{t("Per extra kg")}</th><th className="pb-2 text-end font-normal">{t("Return fee")}</th></tr></thead>
+              <tbody>
+                {tiers.map((tier) => {
+                  const r = contract.tiers[tier.key] ?? tier;
+                  return (
+                    <tr key={tier.key} className="border-t border-line">
+                      <td className="py-2">{t(label[tier.key])}</td>
+                      <td className="tnum py-2 text-end">{money(r.base)}</td>
+                      <td className="tnum py-2 text-end">{money(r.perExtraKg)}</td>
+                      <td className="tnum py-2 text-end">{money(r.returnFee)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {contract.volume.length > 0 && <p>{t("Volume discount:")} {contract.volume.map((v) => t("{p}% from {n} parcels in the month", { p: v.pct, n: v.from })).join(" · ")}</p>}
+            {contract.codBp > 0 && <p>{t("Fee on cash collected: {p}% (at least {m} DZD)", { p: contract.codBp / 100, m: money(contract.codMin) })}</p>}
+          </div>
+        </Card>
+      )}
     </>
   );
 }

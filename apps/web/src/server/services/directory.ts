@@ -58,6 +58,7 @@ export const listMerchants = (q: Q) =>
       wilayaAr: wilayas.nameAr,
       status: merchants.status,
       address: merchants.address,
+      kycStatus: merchants.kycStatus,
       createdAt: merchants.createdAt,
       parcels: sql<number>`(select count(*)::int from parcels p where p.merchant_id = merchants.id)`,
       userId: sql<string | null>`(select u.id from users u where u.merchant_id = merchants.id order by u.created_at limit 1)`,
