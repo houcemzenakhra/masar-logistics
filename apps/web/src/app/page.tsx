@@ -66,7 +66,7 @@ export default async function Home() {
             <HeroMap data={map} />
           </div>
         </div>
-        <div className="mx-auto max-w-7xl px-4 pb-8 sm:px-6 lg:px-8"><MapLegend communes={map.communes} /></div>
+        <div className="mx-auto max-w-7xl px-4 pb-8 sm:px-6 lg:px-8"><MapLegend communes={map.communes} wilayas={map.wilayas.length} /></div>
       </header>
 
       <main>

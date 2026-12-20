@@ -1664,4 +1664,7 @@ export const fr: Dict = {
   "Payouts start once your papers are checked": "Les versements commencent une fois vos documents vérifiés",
   "Volume discount ({x}%)": "Remise volume ({x} %)",
   "Of which fee on cash collected": "Dont frais sur l'encaissement",
+  "Through {hub}": "Via {hub}",
+  "Wilayas served: {list}.": "Wilayas desservies : {list}.",
+  "{n} wilayas: point at one to see it.": "{n} wilayas : pointez-en une pour la voir.",
 };

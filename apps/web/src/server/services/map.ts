@@ -5,9 +5,21 @@ import { communes, hubs, wilayas } from "../schema";
 /**
  * Points for the website's map of Algeria, one per commune, projected to a flat map.
  * Longitude is scaled by cos(28°), Algeria's middle latitude, so the country keeps its shape.
- * Packed as [x, y, zone, hubIndex] per commune to keep the page small.
+ * Packed as [x, y, zone, hubIndex, wilayaId] per commune to keep the page small.
  */
-export type MapData = { width: number; height: number; points: number[]; outline: number[]; hubs: { code: string; name: string; x: number; y: number }[]; communes: number };
+export type MapWilaya = { id: number; name: string; nameAr: string; x: number; y: number; zone: number; communes: number; hub: number; hasHub: boolean };
+export type MapData = {
+  width: number;
+  height: number;
+  points: number[];
+  outline: number[];
+  hubs: { code: string; name: string; x: number; y: number; wilayaId: number }[];
+  /** Each wilaya at its seat (the commune of the same name), for the labels. */
+  wilayas: MapWilaya[];
+  communes: number;
+};
+
+const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
 
 const BOUNDS = { west: -8.8, east: 12.1, south: 18.8, north: 37.2 };
 const K = Math.cos((28 * Math.PI) / 180);
@@ -28,9 +40,10 @@ const BORDER = [
 ];
 
 export async function mapData(q: Q): Promise<MapData> {
-  const [rows, hubRows] = await Promise.all([
-    q.select({ lat: communes.lat, lng: communes.lng, zone: wilayas.zone, hubId: wilayas.hubId }).from(communes).innerJoin(wilayas, eq(communes.wilayaId, wilayas.id)),
+  const [rows, hubRows, wRows] = await Promise.all([
+    q.select({ id: communes.id, name: communes.name, lat: communes.lat, lng: communes.lng, zone: wilayas.zone, hubId: wilayas.hubId, wilayaId: communes.wilayaId }).from(communes).innerJoin(wilayas, eq(communes.wilayaId, wilayas.id)),
     q.select().from(hubs),
+    q.select({ id: wilayas.id, name: wilayas.name, nameAr: wilayas.nameAr, zone: wilayas.zone, hubId: wilayas.hubId }).from(wilayas),
   ]);
   const order = ["ALG", "ORN", "CST", "SET", "OUA", "BEC"];
   const hubList = hubRows.filter((h) => h.lat !== null).sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code));
@@ -38,8 +51,16 @@ export async function mapData(q: Q): Promise<MapData> {
   const points: number[] = [];
   for (const r of rows) {
     const [x, y] = project(r.lat, r.lng);
-    points.push(x, y, r.zone, index.get(r.hubId) ?? 0);
+    points.push(x, y, r.zone, index.get(r.hubId) ?? 0, r.wilayaId);
   }
+  // A wilaya's seat: the commune with its name ("Alger Centre" for Alger), else its first commune.
+  const seats = wRows.map((w) => {
+    const own = rows.filter((r) => r.wilayaId === w.id);
+    const key = norm(w.name);
+    const seat = own.find((r) => norm(r.name) === key) ?? own.find((r) => norm(r.name).startsWith(key)) ?? [...own].sort((a, b) => a.id - b.id)[0];
+    const [x, y] = seat ? project(seat.lat, seat.lng) : [0, 0];
+    return { id: w.id, name: w.name, nameAr: w.nameAr, x, y, zone: w.zone, communes: own.length, hub: index.get(w.hubId) ?? 0, hasHub: hubList.some((h) => h.wilayaId === w.id) };
+  });
   return {
     outline: BORDER.flatMap(([lng, lat]) => project(lat, lng)),
     width: 1000,
@@ -47,8 +68,9 @@ export async function mapData(q: Q): Promise<MapData> {
     points,
     hubs: hubList.map((h) => {
       const [x, y] = project(h.lat!, h.lng!);
-      return { code: h.code, name: h.name, x, y };
+      return { code: h.code, name: h.name, x, y, wilayaId: h.wilayaId };
     }),
+    wilayas: seats.filter((w) => w.communes > 0).sort((a, b) => a.id - b.id),
     communes: rows.length,
   };
 }

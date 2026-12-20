@@ -1664,4 +1664,7 @@ export const ar: Dict = {
   "Payouts start once your papers are checked": "تبدأ التحويلات بعد التحقق من وثائقك",
   "Volume discount ({x}%)": "خصم الحجم ({x}%)",
   "Of which fee on cash collected": "منها رسوم على المبلغ المحصّل",
+  "Through {hub}": "عبر {hub}",
+  "Wilayas served: {list}.": "الولايات المخدومة: {list}.",
+  "{n} wilayas: point at one to see it.": "{n} ولاية: أشر إلى إحداها لرؤيتها.",
 };
